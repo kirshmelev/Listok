@@ -2,6 +2,7 @@ package io.alex.listok;
 
 import android.app.*;
 import android.content.*;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.*;
@@ -24,6 +25,9 @@ import org.json.*;
 
 public class Main extends Activity {
   static final int M = -1, W = -2;
+  static final int HISTORY_LIMIT = 256, STORAGE_SETTINGS = 43;
+  CheckBox storageHistory;
+  boolean storageIntro, storageSettingsPending;
   final ExecutorService io = Executors.newSingleThreadExecutor();
   final ExecutorService checks = Executors.newSingleThreadExecutor();
   SharedPreferences prefs;
@@ -337,7 +341,7 @@ public class Main extends Activity {
 
   static class Doc extends Book {
     Uri uri;
-    String name, mime, ext;
+    String name, mime, ext, sharedPath;
     long bytes = -1, modified;
     int pages;
     PdfRenderer pdf;
@@ -441,8 +445,10 @@ public class Main extends Activity {
               .put("uri", d.uri.toString())
               .put("name", d.name)
               .put("type", d.ext)
+              .put("mime", d.mime)
               .put("bytes", d.bytes)
               .put("temporary", !d.remember)
+              .put("sharedPath", d.sharedPath)
               .put("row", r)
               .put("grouped", true)
               .put("top", top)
@@ -456,7 +462,7 @@ public class Main extends Activity {
         JSONObject old = a.getJSONObject(i);
         String s = old.getString("uri");
         if (!s.equals(d.uri.toString())) {
-          if (next.length() < 32) next.put(old);
+          if (next.length() < HISTORY_LIMIT) next.put(old);
           else release(s);
         }
       }
@@ -564,6 +570,16 @@ public class Main extends Activity {
       items[n].setGravity(Gravity.CENTER_VERTICAL);
       body.addView(items[n], M, W);
     }
+    storageHistory = new CheckBox(this);
+    storageHistory.setText(getString(R.string.storage_history));
+    storageHistory.setTextColor(ink);
+    storageHistory.setMinHeight(dp(48));
+    storageHistory.setChecked(Environment.isExternalStorageManager());
+    storageHistory.setOnClickListener(v -> {
+      storageHistory.setChecked(Environment.isExternalStorageManager());
+      launchStorageSettings();
+    });
+    body.addView(storageHistory, M, W);
     TextView sample = label(getString(R.string.sample), 19, ink, false);
     pad(sample, 16, 16);
     body.addView(sample, M, W);
@@ -626,6 +642,7 @@ public class Main extends Activity {
                   .show());
       pad(items[n], 4, 8);
     }
+    dialog.setOnDismissListener(d -> storageHistory = null);
     dialog.show();
     dialog
         .getButton(-3)
@@ -652,6 +669,10 @@ public class Main extends Activity {
     onAccent = night ? bg : Color.WHITE;
     line = color("DFE8E3", "31423B");
     prefs = getSharedPreferences("local", 0);
+    storageIntro =
+        !prefs.getBoolean("storage_prompt_seen", false) && !Environment.isExternalStorageManager();
+    if (!storageIntro && Environment.isExternalStorageManager())
+      prefs.edit().putBoolean("storage_prompt_seen", true).apply();
     int fg = prefs.getInt("fg", 0), paper = prefs.getInt("paper", 0);
     int[] palette = palette(night, oled, fg, paper);
     readingInk = palette[0];
@@ -703,6 +724,41 @@ public class Main extends Activity {
 
   protected void onResume() {
     super.onResume();
+    if (storageHistory != null)
+      storageHistory.setChecked(Environment.isExternalStorageManager());
+    if (storageIntro && !storageSettingsPending) {
+      // Keep old history intact until the first-run permission choice is finished.
+      storageSettingsPending = true;
+      new AlertDialog.Builder(this)
+          .setTitle(R.string.storage_history)
+          .setMessage(R.string.storage_prompt)
+          .setNegativeButton(R.string.storage_skip, (d, n) -> finishStorageIntro())
+          .setPositiveButton(R.string.settings, (d, n) -> launchStorageSettings())
+          .setOnCancelListener(d -> finishStorageIntro())
+          .show();
+    }
+    if (doc == null && homeView != null) checkHistory();
+  }
+
+  void launchStorageSettings() {
+    prefs.edit().putBoolean("storage_prompt_seen", true).apply();
+    try {
+      startActivityForResult(
+          new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+              .setData(Uri.fromParts("package", getPackageName(), null)),
+          STORAGE_SETTINGS);
+    } catch (ActivityNotFoundException | SecurityException ex) {
+      finishStorageIntro();
+      toast(getString(R.string.storage_settings_unavailable));
+    }
+  }
+
+  void finishStorageIntro() {
+    storageSettingsPending = false;
+    storageIntro = false;
+    prefs.edit().putBoolean("storage_prompt_seen", true).apply();
+    if (storageHistory != null)
+      storageHistory.setChecked(Environment.isExternalStorageManager());
     if (doc == null && homeView != null) checkHistory();
   }
 
@@ -899,7 +955,11 @@ public class Main extends Activity {
 
   protected void onActivityResult(int n, int result, Intent i) {
     super.onActivityResult(n, result, i);
-    if (result == RESULT_OK && i != null && i.getData() != null)
+    if (n == STORAGE_SETTINGS) {
+      finishStorageIntro();
+      return;
+    }
+    if (n == 42 && result == RESULT_OK && i != null && i.getData() != null)
       open(i.getData(), i.getFlags(), null);
   }
 
@@ -1010,7 +1070,7 @@ public class Main extends Activity {
       row.setBackground(round(card, 20));
       pad(row, 4, 4);
       LinearLayout open = box(false);
-      action(open, 0, 16, () -> open(Uri.parse(s), 0, null));
+      action(open, 0, 16, () -> open(Uri.parse(s), 0, null, true));
       pad(open, 10, 12);
       TextView tag = label(type, 12, accent, true);
       tag.setBackground(round(tint, 12));
@@ -1062,27 +1122,44 @@ public class Main extends Activity {
   }
 
   void checkHistory() {
+    if (storageIntro) return;
     int token = ++historyRev;
     JSONArray h = history();
     if (h.length() == 0) return;
     checks.execute(
         () -> {
           ArrayList<String> gone = new ArrayList<>();
+          boolean changed = false;
+          Set<Uri> grants = new HashSet<>();
+          for (UriPermission p : getContentResolver().getPersistedUriPermissions())
+            if (p.isReadPermission()) grants.add(p.getUri());
           for (int k = h.length() - 1; k >= 0; k--) {
             if (historyRev != token) return;
-            String s = h.optJSONObject(k).optString("uri");
-            try (ParcelFileDescriptor fd =
-                getContentResolver().openFileDescriptor(Uri.parse(s), "r")) {
-              if (fd == null) throw new FileNotFoundException();
+            JSONObject j = h.optJSONObject(k);
+            if (j == null) continue;
+            String s = j.optString("uri");
+            Uri uri = Uri.parse(s);
+            boolean direct = SharedFiles.readable(this, j.optString("sharedPath"));
+            try {
+              if (!direct)
+                try (AssetFileDescriptor fd = getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                  if (fd == null) throw new FileNotFoundException();
+                }
+              boolean temporary = !direct && !grants.contains(uri);
+              if (temporary != j.optBoolean("temporary")) {
+                j.put("temporary", temporary);
+                changed = true;
+              }
             } catch (FileNotFoundException | SecurityException ex) {
               gone.add(s);
               h.remove(k);
+              changed = true;
             } catch (Exception ignored) {
             }
           }
-          runOnUiThread(
+          if (changed) runOnUiThread(
               () -> {
-                if (token == historyRev && !gone.isEmpty()) {
+                if (token == historyRev && homeView != null) {
                   save(h);
                   for (String s : gone) release(s);
                   renderHome();
@@ -1092,6 +1169,10 @@ public class Main extends Activity {
   }
 
   void open(Uri u, int flags, Bundle saved) {
+    open(u, flags, saved, saved != null);
+  }
+
+  void open(Uri u, int flags, Bundle saved, boolean fromHistory) {
     if (!"content".equals(u.getScheme()) || u.getAuthority() == null) {
       toast(getString(R.string.open_system));
       if (homeView == null) home();
@@ -1115,6 +1196,13 @@ public class Main extends Activity {
     for (int i = 0; i < h.length(); i++) {
       JSONObject j = h.optJSONObject(i);
       if (j.optString("uri").equals(u.toString())) {
+        if (fromHistory) {
+          d.sharedPath = j.optString("sharedPath", null);
+          d.name = j.optString("name", null);
+          d.mime = j.optString("mime", null);
+          d.ext = j.optString("type", null);
+          d.bytes = j.optLong("bytes", -1);
+        }
         d.row = j.optInt("row");
         d.groupedPosition = j.optBoolean("grouped");
         d.offset = j.optInt("top");
@@ -1137,8 +1225,12 @@ public class Main extends Activity {
           File tmp = null;
           try {
             ContentResolver cr = getContentResolver();
-            d.name = u.getLastPathSegment();
-            d.mime = cr.getType(u);
+            if (d.name == null) d.name = u.getLastPathSegment();
+            try {
+              String mime = cr.getType(u);
+              if (mime != null) d.mime = mime;
+            } catch (SecurityException ignored) {
+            }
             try (Cursor c = cr.query(u, null, null, null, null)) {
               if (c != null && c.moveToFirst()) {
                 int n = c.getColumnIndex("_display_name"),
@@ -1151,38 +1243,54 @@ public class Main extends Activity {
             } catch (Exception ignored) {
             }
             if (TextUtils.isEmpty(d.name)) d.name = getString(R.string.document);
+            String savedType = d.ext;
             d.ext = d.name.substring(d.name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             if (!d.ext.matches("pdf|fb2|epub|docx?|odt|txt|rtf|md|markdown|x?html?|zip|xml")) {
               String e = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(d.mime);
               if (d.mime != null && (d.mime.contains("fb2") || d.mime.contains("fictionbook")))
                 e = "fb2";
-              if (e == null || !e.matches("pdf|fb2|epub|docx?|odt|txt|rtf|md|markdown|x?html?"))
+              if (e == null && savedType != null && savedType.matches("pdf|fb2|epub|docx?|odt|txt|rtf|md|markdown|x?html?|zip|xml"))
+                e = savedType;
+              if (e == null || !e.matches("pdf|fb2|epub|docx?|odt|txt|rtf|md|markdown|x?html?|zip|xml"))
                 throw Book.bad();
               d.ext = e;
             }
             boolean pdf = d.ext.equals("pdf") || "application/pdf".equals(d.mime);
-            ParcelFileDescriptor fd = null;
-            if (pdf) {
-              fd = cr.openFileDescriptor(u, "r");
-              if (fd != null && fd.getStatSize() < 0) {
-                fd.close();
-                fd = null;
-              }
-            }
-            if (fd == null) {
-              int limit = pdf ? 192 * 1024 * 1024 : Book.LIMIT;
-              if (d.bytes > limit) throw Book.big();
-              tmp = File.createTempFile("read", ".tmp", getCacheDir());
-              try (InputStream in = cr.openInputStream(u);
-                  OutputStream out = new FileOutputStream(tmp)) {
-                int n, sum = 0;
-                byte[] b = new byte[65536];
-                while ((n = in.read(b)) != -1) {
-                  if (doc != d) return;
-                  if ((sum += n) > limit) throw Book.big();
-                  out.write(b, 0, n);
+            AssetFileDescriptor asset = SharedFiles.open(this, u, d.sharedPath);
+            ParcelFileDescriptor fd = asset.getParcelFileDescriptor();
+            long sourceSize = fd.getStatSize();
+            boolean wholeFile = asset.getStartOffset() == 0
+                && (asset.getDeclaredLength() < 0 || asset.getDeclaredLength() == sourceSize);
+            String path = wholeFile ? SharedFiles.fromDescriptor(this, fd) : null;
+            if (path != null) d.sharedPath = path;
+            if (!pdf || sourceSize < 0 || !wholeFile) {
+              // Read from the same descriptor; a temporary provider grant may be short-lived.
+              InputStream source;
+              try {
+                source = asset.createInputStream();
+              } catch (IOException | RuntimeException ex) {
+                try {
+                  asset.close();
+                } catch (IOException closeError) {
+                  ex.addSuppressed(closeError);
                 }
-                d.bytes = sum;
+                throw ex;
+              }
+              fd = null;
+              int limit = pdf ? 192 * 1024 * 1024 : Book.LIMIT;
+              try (InputStream in = source) {
+                if (d.bytes > limit) throw Book.big();
+                tmp = File.createTempFile("read", ".tmp", getCacheDir());
+                try (OutputStream out = new FileOutputStream(tmp)) {
+                  int n, sum = 0;
+                  byte[] b = new byte[65536];
+                  while ((n = in.read(b)) != -1) {
+                    if (doc != d) return;
+                    if ((sum += n) > limit) throw Book.big();
+                    out.write(b, 0, n);
+                  }
+                  d.bytes = sum;
+                }
               }
               if (pdf) fd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
               else {
@@ -1253,6 +1361,7 @@ public class Main extends Activity {
               }
             for (UriPermission p : cr.getPersistedUriPermissions())
               if (p.getUri().equals(u) && p.isReadPermission()) d.remember = true;
+            d.remember |= SharedFiles.readable(this, d.sharedPath);
             runOnUiThread(
                 () -> {
                   if (token == rev) showDoc(d);

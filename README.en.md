@@ -25,7 +25,7 @@ DOCX, EPUB, FB2, zipped FB2, ODT, HTML, XHTML and Markdown use reflowable text. 
 
 Android controls the app language. Choose English, Russian or the system default in Android Settings → Apps → Listok → Language. The app Settings menu offers system, light, dark and AMOLED themes. Custom reading colors take priority. Original PDF pages and illustrations retain their colors.
 
-History keeps up to 32 references and reading positions on device. Entries expire when access is lost. Feedback in About opens an editable email draft. Review the technical details before sending. The app does not attach documents. Opening an external link or sharing a file hands it to another app.
+History keeps up to 256 references and reading positions on device. Optional all files access lets Listok reopen previously chosen local files after temporary access expires. Entries expire when access is lost. Feedback in About opens an editable email draft. Review the technical details before sending. The app does not attach documents. Opening an external link or sharing a file hands it to another app.
 
 ## Build and test
 
