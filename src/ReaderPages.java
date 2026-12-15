@@ -557,6 +557,7 @@ final class ReaderPages extends BaseAdapter {
 
     Sheet() {
       super(reader);
+      setLayoutParams(new AbsListView.LayoutParams(M, W));
       setBackgroundColor(Color.TRANSPARENT);
       image = new ImageView(reader);
       image.setBackgroundColor(Color.WHITE);
@@ -576,8 +577,8 @@ final class ReaderPages extends BaseAdapter {
       reader.pad(badge, 7, 3);
       badge.setImportantForAccessibility(2);
       FrameLayout.LayoutParams lp =
-          new FrameLayout.LayoutParams(W, W, Gravity.RIGHT | Gravity.BOTTOM);
-      lp.setMargins(0, 0, reader.dp(9), reader.dp(12));
+          new FrameLayout.LayoutParams(W, W, Gravity.RIGHT | Gravity.TOP);
+      lp.setMargins(0, 0, reader.dp(9), reader.dp(6));
       addView(badge, lp);
     }
 
@@ -594,11 +595,13 @@ final class ReaderPages extends BaseAdapter {
 
     void resize(int h) {
       height = h;
-      setLayoutParams(new AbsListView.LayoutParams(M, h + reader.dp(10)));
       image.setLayoutParams(new FrameLayout.LayoutParams(width, h));
       layer.setLayoutParams(new FrameLayout.LayoutParams(width, h));
       overlay.setLayoutParams(new FrameLayout.LayoutParams(width, h));
-      setPadding(0, 0, 0, reader.dp(10));
+      // The row wraps the measured badge below the page, including any larger or wrapped text.
+      FrameLayout.LayoutParams footer = (FrameLayout.LayoutParams) badge.getLayoutParams();
+      footer.topMargin = h + reader.dp(4);
+      badge.setLayoutParams(footer);
       shift();
     }
 

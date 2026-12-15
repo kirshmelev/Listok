@@ -183,7 +183,7 @@ public class Main extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "2.2";
+      return "2.3";
     }
   }
 
@@ -985,7 +985,8 @@ public class Main extends Activity {
     int middle = list.getHeight() / 2;
     for (int i = 0; i < list.getChildCount(); i++) {
       View v = list.getChildAt(i);
-      if (v.getBottom() - (doc.paper() ? dp(5) : 0) > middle)
+      int footer = v instanceof Sheet ? Math.max(0, v.getHeight() - ((Sheet) v).height) : 0;
+      if (v.getBottom() - footer / 2 > middle)
         return doc.page(Math.min(doc.count() - 1, position() + i));
     }
     return doc.page(position());

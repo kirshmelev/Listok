@@ -1,0 +1,1 @@
+In original PDF view, page numbers and the No text label now appear below the page, aligned to the right, without covering document content.
