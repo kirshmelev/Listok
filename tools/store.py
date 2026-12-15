@@ -50,6 +50,10 @@ for ext in ("apk", "aab"):
     shutil.copyfile(root / "build" / f"Listok-unsigned.{ext}", out / f"Listok-{version}-unsigned.{ext}")
 for name in ["PRIVACY.md", "LICENSE", "distribution/io.alex.listok.yml", "distribution/PUBLISH.md"]:
     shutil.copy(root / name, out)
+notes = []
+for locale in ("ru-RU", "en-US"):
+    notes.append((src / locale / "changelogs" / f"{code}.txt").read_text(encoding="utf-8").strip())
+(out / "release.md").write_text("\n\n".join(notes) + "\n", encoding="utf-8")
 with (out / "SHA256SUMS").open("w", encoding="utf-8", newline="") as file:
     for path in sorted(out.iterdir()):
         if path.is_file() and path.name != "SHA256SUMS":

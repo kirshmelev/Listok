@@ -234,6 +234,8 @@ public class Main extends Activity {
             () -> msg(getString(R.string.privacy), getString(R.string.privacy_text))),
         M,
         W);
+    body.addView(
+        button(getString(R.string.author), () -> openExternal("https://kirshmelev.ru/")), M, W);
     ScrollView scroll = new ScrollView(this);
     scroll.addView(body);
     new AlertDialog.Builder(this)
@@ -734,6 +736,10 @@ public class Main extends Activity {
       returnDeadline = SystemClock.elapsedRealtime() + 60000;
       return;
     }
+    openExternal(target);
+  }
+
+  void openExternal(String target) {
     String safe = Refs.external(target);
     if (safe == null) return;
     Uri uri = Uri.parse(safe);

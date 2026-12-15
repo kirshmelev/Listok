@@ -1,1 +1,1 @@
-PDF headings and bookmarks now appear in the table of contents. Added an AMOLED theme and Android language selection. This release also includes store packaging and automated build checks.
+The About screen now includes an offline privacy policy and a link to the author’s website. Signed APKs are available from GitHub Releases.

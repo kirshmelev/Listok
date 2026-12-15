@@ -54,3 +54,58 @@ jobs:
           path: build/distribution/
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Sign APK and publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'kirshmelev/Listok'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Listok-${{ github.sha }}
+          path: kit
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check release tag, inputs and signing tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          state=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          [[ "$state" == identical || "$state" == ahead ]]
+          (cd kit && sha256sum -c SHA256SUMS)
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/build-tools_r37_linux.zip -o tools.zip
+          echo '01af179347cbcd9c208b7f8171f7b21f6dd1d2f85bcd15e88caa51d5d7b86060  tools.zip' | sha256sum -c
+          unzip -q tools.zip android-37.0/lib/apksigner.jar
+      - name: Sign and check the existing application certificate
+        env:
+          KEYSTORE_DATA: ${{ secrets.LISTOK_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.LISTOK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/listok.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_DATA" | base64 --decode > "$key"
+          unset KEYSTORE_DATA
+          apk="Listok-${GITHUB_REF_NAME#v}.apk"
+          signer=android-37.0/lib/apksigner.jar
+          java -jar "$signer" sign --ks "$key" --ks-key-alias listok --ks-pass env:STORE_PASSWORD --v4-signing-enabled false --out "$apk" "kit/${apk%.apk}-unsigned.apk"
+          unset STORE_PASSWORD
+          java -jar "$signer" verify --print-certs "$apk" > cert.txt
+          grep -Fq 'certificate SHA-256 digest: 9f9f74d97651bfe7081e6a6c6680fb1fbedc9d0044e901414a1b571b28b6ca4f' cert.txt
+          sha256sum "$apk" > SHA256SUMS
+      - name: Publish installable APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Лист / Listok ${GITHUB_REF_NAME#v}" --notes-file kit/release.md \
+            "Listok-${GITHUB_REF_NAME#v}.apk" SHA256SUMS

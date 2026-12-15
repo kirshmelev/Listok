@@ -48,4 +48,4 @@ fdroid build -v -l io.alex.listok
 
 ## Следующая версия
 
-Обновите versionName и versionCode в AndroidManifest.xml, резервную версию в Main.java, CHANGELOG.md, рецепт F-Droid и файлы changelogs/<versionCode>.txt для обеих локалей. Проверьте сборку основной ветки и создайте тег v<versionName>. CI не загружает файлы в магазины и не публикует релизы автоматически.
+Обновите versionName и versionCode в AndroidManifest.xml, резервную версию в Main.java, CHANGELOG.md, рецепт F-Droid и файлы changelogs/<versionCode>.txt для обеих локалей. Проверьте сборку основной ветки и создайте тег v<versionName>. При отправке тега в kirshmelev/Listok отдельное задание проверяет принадлежность коммита ветке main, подписывает APK и публикует его с SHA256SUMS в GitHub Releases. Используются секреты LISTOK_KEYSTORE_BASE64 и LISTOK_KEYSTORE_PASSWORD. В обычных сборках и pull request эти секреты не используются. Отпечаток сертификата проверяется до публикации. AAB для Play подписывается локально. Автоматической загрузки в магазины нет.
