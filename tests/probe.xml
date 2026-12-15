@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.alex.probe"><uses-sdk android:minSdkVersion="37" android:targetSdkVersion="37"/><application android:label="Probe"/><instrumentation android:name=".Probe" android:targetPackage="io.alex.probe"/></manifest>
