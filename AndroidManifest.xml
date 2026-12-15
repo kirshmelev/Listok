@@ -1,5 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.alex.listok" android:versionCode="3" android:versionName="1.2">
-<uses-sdk android:minSdkVersion="37" android:targetSdkVersion="37"/>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.alex.listok" android:versionCode="4" android:versionName="1.2.1">
+<uses-sdk android:minSdkVersion="35" android:targetSdkVersion="37"/>
 <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Лист" android:icon="@drawable/icon" android:theme="@style/App">
 <activity android:name=".Main" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

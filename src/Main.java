@@ -621,8 +621,8 @@ public class Main extends Activity {
               .setOnMenuItemClickListener(
                   x -> {
                     msg(
-                        "Лист  1.2",
-                        "Локальный просмотр документов • Android 17\n\n"
+                        "Лист  1.2.1",
+                        "Локальный просмотр документов • Android 15+\n\n"
                             + "PDF, FB2, EPUB, DOC, DOCX, ODT, RTF, TXT, HTML, Markdown.\n\n"
                             + "Масштаб меняется двумя пальцами или кнопками. Двойное касание без"
                             + " диктора меняет масштаб. В текстовых форматах страницы условные.\n\n"

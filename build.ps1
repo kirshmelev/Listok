@@ -23,7 +23,7 @@ Invoke-BuildStep "$Bt\aapt2.exe" link -I "$Sdk\android.jar" --manifest AndroidMa
 $sources=(Get-ChildItem src -Filter *.java).FullName
 Invoke-BuildStep javac -encoding UTF-8 --release 11 -classpath "$Sdk\android.jar" -d $classes @sources
 Invoke-BuildStep jar cf build/classes.jar -C $classes .
-Invoke-BuildStep java -cp "$Bt\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 36 --lib "$Sdk\android.jar" --output $classes build/classes.jar
+Invoke-BuildStep java -cp "$Bt\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 35 --lib "$Sdk\android.jar" --output $classes build/classes.jar
 Invoke-BuildStep jar uf build/base.apk -C $classes classes.dex
 Invoke-BuildStep "$Bt\zipalign.exe" -f 4 build/base.apk build/Listok-unsigned.apk
 if(!$Key){Write-Output "Unsigned APK in build/Listok-unsigned.apk"; exit 0}
