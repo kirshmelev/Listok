@@ -23,7 +23,17 @@ jobs:
           java-version: '21'
       - name: Prepare SDK and test dependencies
         run: |
-          sdkmanager --install 'platforms;android-37.2' 'build-tools;37.0.0'
+          sdk="$RUNNER_TEMP/listok-sdk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools"
+          cd "$sdk"
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/platform-37.2_r02.zip -o platform.zip
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/build-tools_r37_linux.zip -o tools.zip
+          echo '17af98ec1427a1fed9ea278184aba71e53b87eca103655602f9fc64ef11ea4d3  platform.zip' | sha256sum -c
+          echo '01af179347cbcd9c208b7f8171f7b21f6dd1d2f85bcd15e88caa51d5d7b86060  tools.zip' | sha256sum -c
+          unzip -q platform.zip -d platforms
+          unzip -q tools.zip -d build-tools
+          mv build-tools/android-37.0 build-tools/37.0.0
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install 'Pillow==12.2.0'
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
