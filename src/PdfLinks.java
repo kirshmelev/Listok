@@ -24,7 +24,7 @@ final class PdfLinks {
   final HashSet<String> extra = new LinkedHashSet<>();
   int searches;
 
-  void addArea(PdfEngine.Page pg, RectF box, String dest, boolean matched) {
+  void addArea(PdfRenderer.Page pg, RectF box, String dest, boolean matched) {
     float w = pg.getWidth(), h = pg.getHeight();
     if (w <= 0 || h <= 0 || box.isEmpty()) return;
     Area area = new Area(new RectF(box.left / w, box.top / h, box.right / w, box.bottom / h), dest);
@@ -32,7 +32,7 @@ final class PdfLinks {
     areas.add(area);
   }
 
-  int locate(PdfEngine.Page pg, String s, String label, RectF box, int hint) {
+  int locate(PdfRenderer.Page pg, String s, String label, RectF box, int hint) {
     int i = s.indexOf(label);
     if (i < 0) return -1;
     if (s.indexOf(label, i + 1) < 0) return i;
@@ -45,7 +45,7 @@ final class PdfLinks {
     return hint >= 0 && s.startsWith(label, hint) ? hint : -1;
   }
 
-  boolean match(PdfEngine.Page pg, String s, RectF box, String target) {
+  boolean match(PdfRenderer.Page pg, String s, RectF box, String target) {
     if (s.length() == 0) return false;
     float mid = box.centerY(), dx = Math.min(1, box.width() * .1f);
     PageSelection sel =
@@ -63,7 +63,7 @@ final class PdfLinks {
     return true;
   }
 
-  void annotation(PdfEngine.Page pg, String s, List<RectF> boxes, String dest) {
+  void annotation(PdfRenderer.Page pg, String s, List<RectF> boxes, String dest) {
     if (dest == null || boxes.isEmpty()) return;
     boolean mapped = false;
     for (RectF r : boxes) {
@@ -79,7 +79,7 @@ final class PdfLinks {
     if (!mapped) extra.add(dest);
   }
 
-  static PdfLinks read(PdfEngine.Page pg, String s, int pages, PdfTags tags) {
+  static PdfLinks read(PdfRenderer.Page pg, String s, int pages, PdfTags tags) {
     PdfLinks result = new PdfLinks();
     try {
       for (PdfPageLinkContent link : pg.getLinkContents())

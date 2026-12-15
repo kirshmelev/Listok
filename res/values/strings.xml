@@ -5,7 +5,7 @@
     <string name="no_content">"No readable text found."</string>
     <string name="password">"This document is password protected."</string>
     <string name="about_title">"Listok  "</string>
-    <string name="about_text">"Offline document viewer • Android 14+\n\nPDF, FB2, EPUB, DOC, DOCX, ODT, RTF, TXT, HTML, Markdown.\n\nPinch or use the zoom buttons. In PDFs, tap Aa for text mode.\n\nHistory stores links. Temporary files disappear from history when access expires.\n\nFeedback opens an email draft with technical details. You can edit it before sending."</string>
+    <string name="about_text">"Offline document viewer • Android 15+\n\nPDF, FB2, EPUB, DOC, DOCX, ODT, RTF, TXT, HTML, Markdown.\n\nPinch or use the zoom buttons. In PDFs, tap Aa for text mode.\n\nHistory stores links. Temporary files disappear from history when access expires.\n\nFeedback opens an email draft with technical details. You can edit it before sending."</string>
     <string name="feedback">"Feedback"</string>
     <string name="close">"Close"</string>
     <string name="subject_prefix">"Listok "</string>

@@ -177,7 +177,7 @@ public class Main extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "2.1";
+      return "2.1.1";
     }
   }
 
@@ -340,7 +340,7 @@ public class Main extends Activity {
     String name, mime, ext;
     long bytes = -1, modified;
     int pages;
-    PdfEngine pdf;
+    PdfRenderer pdf;
     float[] ratios;
     PdfTags tags;
     List<PdfTags.Entry> contents;
@@ -372,12 +372,12 @@ public class Main extends Activity {
     String extract(int n) throws Exception {
       String s = text.get(n);
       if (s != null) return s;
-      try (PdfEngine.Page pg = pdf.openPage(n)) {
+      try (PdfRenderer.Page pg = pdf.openPage(n)) {
         return extract(pg);
       }
     }
 
-    String extract(PdfEngine.Page pg) {
+    String extract(PdfRenderer.Page pg) {
       StringBuilder b = new StringBuilder();
       for (PdfPageTextContent t : pg.getTextContents()) {
         if (b.length() > 250000) break;
@@ -1223,23 +1223,17 @@ public class Main extends Activity {
               } catch (Exception | OutOfMemoryError ignored) {
               }
               try {
-                d.pdf = new PdfEngine(fd);
+                d.pdf = new PdfRenderer(fd);
               } catch (Exception e) {
                 if (fd != null) fd.close();
                 throw e;
-              }
-              if (!PdfEngine.supportsTextFeatures() && d.simple) {
-                d.simple = false;
-                float zoom = d.zoom;
-                d.zoom = d.otherZoom;
-                d.otherZoom = zoom;
               }
               d.pages = d.pdf.getPageCount();
               if (d.pages < 1 || d.pages > 100000) throw Book.bad();
               if (tagInput != null) d.tags = PdfTags.index(tagInput, d.pages);
               d.ratios = new float[d.pages];
               for (int n = 0; n < Math.min(d.pages, 6); n++)
-                try (PdfEngine.Page pg = d.pdf.openPage(n)) {
+                try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
                   if (n == 0) Arrays.fill(d.ratios, ratio(pg));
                   else d.ratios[n] = ratio(pg);
                 }
@@ -1292,7 +1286,7 @@ public class Main extends Activity {
         });
   }
 
-  float ratio(PdfEngine.Page p) {
+  float ratio(PdfRenderer.Page p) {
     return Math.max(1, p.getHeight()) / (float) Math.max(1, p.getWidth());
   }
 
@@ -1404,7 +1398,7 @@ public class Main extends Activity {
     caption.setEllipsize(TextUtils.TruncateAt.MIDDLE);
     caption.setAccessibilityHeading(false);
     flex(bar, caption);
-    if (doc.pdf != null && PdfEngine.supportsTextFeatures()) {
+    if (doc.pdf != null) {
       TextView mode =
           label(
               doc.simple
@@ -1424,8 +1418,7 @@ public class Main extends Activity {
       pad(mode, 6, 0);
       bar.addView(mode);
     }
-    if (doc.pdf == null || PdfEngine.supportsTextFeatures())
-      icon(bar, "find", getString(R.string.search), this::searchBar);
+    icon(bar, "find", getString(R.string.search), this::searchBar);
     icon(bar, "menu", getString(R.string.document_menu), this::menu);
   }
 
@@ -1469,7 +1462,7 @@ public class Main extends Activity {
           HashSet<String> seen = new HashSet<>();
           for (int page : d.tags.headingPages) {
             if (cancelled.get() || doc != d) return;
-            try (PdfEngine.Page pg = d.pdf.openPage(page)) {
+            try (PdfRenderer.Page pg = d.pdf.openPage(page)) {
               String text = d.extract(pg);
               for (PdfTags.Part part : inspect(d, pg, text).page.parts) {
                 if (!part.heading()) continue;
@@ -1951,11 +1944,7 @@ public class Main extends Activity {
                 }
 
                 public void onLongPress(MotionEvent e) {
-                  if (list != ReaderList.this
-                      || doc == null
-                      || !doc.paper()
-                      || pinch
-                      || !PdfEngine.supportsTextFeatures()) return;
+                  if (list != ReaderList.this || doc == null || !doc.paper() || pinch) return;
                   for (int i = 0; i < getChildCount(); i++) {
                     if (!(getChildAt(i) instanceof Sheet)) continue;
                     Sheet sh = (Sheet) getChildAt(i);
@@ -2165,7 +2154,7 @@ public class Main extends Activity {
     }
   }
 
-  static Semantic inspect(Doc d, PdfEngine.Page pg, String text) {
+  static Semantic inspect(Doc d, PdfRenderer.Page pg, String text) {
     int n = pg.getIndex();
     Semantic existing = d.structures.get(n);
     if (existing != null) return existing;
@@ -2466,7 +2455,7 @@ public class Main extends Activity {
           () -> {
             if (doc != d) return;
             String result = "";
-            try (PdfEngine.Page pg = d.pdf.openPage(n)) {
+            try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
               result = d.extract(pg);
               inspect(d, pg, result);
             } catch (Exception | OutOfMemoryError ignored) {
@@ -2877,7 +2866,7 @@ public class Main extends Activity {
           () -> {
             PdfSelection.Range found = null;
             if (doc == d && d.pdf != null) {
-              try (PdfEngine.Page pg = d.pdf.openPage(n)) {
+              try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
                 found = PdfSelection.initial(pg, point);
               } catch (Exception ignored) {
               }
@@ -2929,7 +2918,7 @@ public class Main extends Activity {
           () -> {
             PdfSelection.Range found = null;
             if (d == doc && d.pdf != null) {
-              try (PdfEngine.Page pg = d.pdf.openPage(n)) {
+              try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
                 found = PdfSelection.move(pg, before, start, point);
               } catch (Exception ignored) {
               }
@@ -3070,7 +3059,7 @@ public class Main extends Activity {
       io.execute(
           () -> {
             if (doc != d || token != version || !d.paper()) return;
-            try (PdfEngine.Page pg = d.pdf.openPage(n)) {
+            try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
               float ratio = ratio(pg);
               int pw = pg.getWidth(), ph = pg.getHeight();
               int high = pageHeight(wide, ratio);
@@ -3081,7 +3070,7 @@ public class Main extends Activity {
               int bw = Math.max(1, (int) (wide * k)), bh = Math.max(1, (int) (high * k));
               Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
               bm.eraseColor(Color.WHITE);
-              pg.render(bm, null, null, PdfEngine.Page.RENDER_MODE_FOR_DISPLAY);
+              pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
               String text;
               try {
                 text = d.extract(pg);

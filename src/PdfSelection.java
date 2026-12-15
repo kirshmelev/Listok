@@ -4,6 +4,7 @@ import android.content.*;
 import android.content.pm.*;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
+import android.graphics.pdf.PdfRenderer;
 import android.graphics.pdf.content.PdfPageTextContent;
 import android.graphics.pdf.models.selection.PageSelection;
 import android.graphics.pdf.models.selection.SelectionBoundary;
@@ -33,13 +34,13 @@ final class PdfSelection {
     }
   }
 
-  private static Point clamp(PdfEngine.Page p, Point q) {
+  private static Point clamp(PdfRenderer.Page p, Point q) {
     return new Point(
         Math.max(0, Math.min(p.getWidth() - 1, q.x)),
         Math.max(0, Math.min(p.getHeight() - 1, q.y)));
   }
 
-  private static Range nativeRange(PdfEngine.Page p, SelectionBoundary a, SelectionBoundary b) {
+  private static Range nativeRange(PdfRenderer.Page p, SelectionBoundary a, SelectionBoundary b) {
     PageSelection result = p.selectContent(a, b);
     if (result == null || result.getStart() == null || result.getStop() == null) return null;
     SelectionBoundary start = result.getStart(), end = result.getStop();
@@ -69,7 +70,7 @@ final class PdfSelection {
     return new Point(x, Math.round(line.bottom));
   }
 
-  static Range initial(PdfEngine.Page p, Point point) {
+  static Range initial(PdfRenderer.Page p, Point point) {
     Point hit = clamp(p, point);
     SelectionBoundary boundary = new SelectionBoundary(hit);
     Range range = nativeRange(p, boundary, boundary);
@@ -93,7 +94,7 @@ final class PdfSelection {
     return false;
   }
 
-  static Range move(PdfEngine.Page p, Range range, boolean moveStart, Point point) {
+  static Range move(PdfRenderer.Page p, Range range, boolean moveStart, Point point) {
     SelectionBoundary moving = new SelectionBoundary(clamp(p, point));
     Point fixedPoint = moveStart ? range.endPoint : range.startPoint;
     SelectionBoundary fixed = new SelectionBoundary(clamp(p, fixedPoint));
