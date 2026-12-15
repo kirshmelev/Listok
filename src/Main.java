@@ -32,7 +32,7 @@ public class Main extends Activity {
   ReaderList list;
   Pages adapter;
   EditText field;
-  boolean night, searching;
+  boolean oled, night, searching;
   int bg, card, ink, muted, accent, tint, onAccent, line;
 
   int dp(float n) {
@@ -177,7 +177,7 @@ public class Main extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "1.3";
+      return "2.0";
     }
   }
 
@@ -185,7 +185,7 @@ public class Main extends Activity {
     if (d == null
         || d.ext == null
         || !d.ext.matches("pdf|docx?|epub|fb2|xml|zip|odt|x?html?|txt|md|markdown|rtf"))
-      return "не определён";
+      return getString(R.string.undefined_format);
     return d.ext.equals("zip") ? "FB2.ZIP" : d.ext.toUpperCase(Locale.ROOT);
   }
 
@@ -209,51 +209,60 @@ public class Main extends Activity {
     prefs.edit().putString("error", detail).putString("errorVersion", versionName()).apply();
   }
 
+  String knownError(Throwable e) {
+    switch (String.valueOf(e.getMessage())) {
+      case "bad_format":
+        return getString(R.string.bad_format);
+      case "too_large":
+        return getString(R.string.too_large);
+      case "no_content":
+        return getString(R.string.no_content);
+      case "password":
+        return getString(R.string.password);
+      default:
+        return null;
+    }
+  }
+
   void about() {
     new AlertDialog.Builder(this)
-        .setTitle("Лист  " + versionName())
-        .setMessage(
-            "Локальный просмотр документов • Android 15+\n\n"
-                + "PDF, FB2, EPUB, DOC, DOCX, ODT, RTF, TXT, HTML, Markdown.\n\n"
-                + "Масштаб меняется двумя пальцами или кнопками. В PDF кнопка «Аа» включает"
-                + " текстовый режим.\n\n"
-                + "История хранит ссылки. Временный файл исчезнет из истории при потере"
-                + " доступа.\n\n"
-                + "«Обратная связь» откроет черновик письма с техническими данными. Перед отправкой"
-                + " его можно изменить.")
-        .setNeutralButton("Обратная связь", (a, b) -> feedback())
-        .setPositiveButton("Закрыть", null)
+        .setTitle(getString(R.string.about_title) + versionName())
+        .setMessage(getString(R.string.about_text))
+        .setNeutralButton(getString(R.string.feedback), (a, b) -> feedback())
+        .setPositiveButton(getString(R.string.close), null)
         .show();
   }
 
   void feedback() {
     String version = versionName();
-    String subject = "Лист " + version + " — обратная связь";
+    String subject =
+        getString(R.string.subject_prefix) + version + getString(R.string.subject_suffix);
     String error = prefs.getString("error", "");
     String body =
-        "Мой комментарий\n\n\nЧто я делал(а) и что произошло\n\n\nОжидаемый результат\n\n\n"
-            + "—— Технические данные ——\nЛист "
+        getString(R.string.template)
             + version
             + "\nAndroid "
             + Build.VERSION.RELEASE
             + " (API "
             + Build.VERSION.SDK_INT
             + ")"
-            + "\nУстройство — "
+            + getString(R.string.device)
             + Build.MANUFACTURER
             + " "
             + Build.MODEL
-            + "\nМасштаб системного шрифта — "
+            + getString(R.string.font_scale)
             + Math.round(getResources().getConfiguration().fontScale * 100)
             + "%"
-            + "\nТема — "
-            + (night ? "тёмная" : "светлая")
-            + "\nПоследний открытый формат — "
-            + prefs.getString("lastFormat", "нет данных")
-            + "\nПоследняя ошибка — "
+            + getString(R.string.theme_info)
+            + (oled
+                ? "AMOLED"
+                : night ? getString(R.string.dark_info) : getString(R.string.light_info))
+            + getString(R.string.last_format)
+            + prefs.getString("lastFormat", getString(R.string.no_data))
+            + getString(R.string.last_error)
             + (error.isEmpty()
-                ? "не зафиксирована"
-                : error + " · версия " + prefs.getString("errorVersion", ""))
+                ? getString(R.string.no_error)
+                : error + getString(R.string.version) + prefs.getString("errorVersion", ""))
             + "\n";
     Uri uri =
         Uri.parse(
@@ -268,16 +277,16 @@ public class Main extends Activity {
     } catch (ActivityNotFoundException | SecurityException ex) {
       String template = SUPPORT + "\n" + subject + "\n\n" + body;
       new AlertDialog.Builder(this)
-          .setTitle("Почтовое приложение не найдено")
+          .setTitle(getString(R.string.no_mail))
           .setMessage(template)
           .setPositiveButton(
-              "Скопировать",
+              getString(R.string.copy),
               (a, b) -> {
                 getSystemService(android.content.ClipboardManager.class)
-                    .setPrimaryClip(ClipData.newPlainText("Обратная связь", template));
-                toast("Письмо скопировано");
+                    .setPrimaryClip(ClipData.newPlainText(getString(R.string.feedback), template));
+                toast(getString(R.string.copied));
               })
-          .setNegativeButton("Закрыть", null)
+          .setNegativeButton(getString(R.string.close), null)
           .show();
     }
   }
@@ -286,7 +295,7 @@ public class Main extends Activity {
     new AlertDialog.Builder(this)
         .setTitle(t)
         .setMessage(s)
-        .setPositiveButton("Закрыть", null)
+        .setPositiveButton(getString(R.string.close), null)
         .show();
   }
 
@@ -305,6 +314,7 @@ public class Main extends Activity {
     PdfRenderer pdf;
     float[] ratios;
     PdfTags tags;
+    List<PdfTags.Entry> contents;
     final android.util.LruCache<Integer, Semantic> structures = new android.util.LruCache<>(64);
     int row, offset, preferred = -1;
     float zoom = 1, otherZoom = 1;
@@ -426,6 +436,10 @@ public class Main extends Activity {
   }
 
   void clear() {
+    if (indexing != null) {
+      indexing.dismiss();
+      indexing = null;
+    }
     returnPoint = null;
     remember();
     rev++;
@@ -446,17 +460,27 @@ public class Main extends Activity {
 
   int readingInk, readingBg;
   boolean customPalette;
-  static final String[] colors = {
-    "Из темы",
-    "Чёрный",
-    "Белый",
-    "Жёлтый",
-    "Светло-жёлтый",
-    "Слоновая кость",
-    "Графит",
-    "Тёмно-синий",
-    "Светло-серый"
-  };
+  String[] colors, themes;
+
+  void initLabels() {
+    colors =
+        new String[] {
+          getString(R.string.theme_color),
+          getString(R.string.black),
+          getString(R.string.white),
+          getString(R.string.yellow),
+          getString(R.string.light_yellow),
+          getString(R.string.ivory),
+          getString(R.string.graphite),
+          getString(R.string.navy),
+          getString(R.string.light_gray)
+        };
+    themes =
+        new String[] {
+          getString(R.string.system), getString(R.string.light), getString(R.string.dark), "AMOLED"
+        };
+  }
+
   static final int[] swatches = {
     0,
     0xff000000,
@@ -468,14 +492,13 @@ public class Main extends Activity {
     0xff0a1e36,
     0xffdadee3
   };
-  static final String[] themes = {"Как в системе", "Светлая", "Тёмная"};
 
   protected void attachBaseContext(Context base) {
     super.attachBaseContext(base);
     int mode = base.getSharedPreferences("local", 0).getInt("theme", 0);
     if (mode != 0) {
       Configuration c = new Configuration();
-      c.uiMode = mode == 2 ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
+      c.uiMode = mode >= 2 ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
       applyOverrideConfiguration(c);
     }
   }
@@ -485,9 +508,9 @@ public class Main extends Activity {
     return Math.max(a / b, b / a);
   }
 
-  int[] palette(boolean dark, int fg, int paper) {
+  int[] palette(boolean dark, boolean black, int fg, int paper) {
     int x = fg == 0 ? (dark ? 0xffedf5f0 : 0xff132c26) : swatches[fg];
-    int y = paper == 0 ? (dark ? 0xff1b2421 : Color.WHITE) : swatches[paper];
+    int y = paper == 0 ? (black ? Color.BLACK : dark ? 0xff1b2421 : Color.WHITE) : swatches[paper];
     if (contrast(x, y) < 4.5) {
       if (paper == 0) y = Color.luminance(x) > .18 ? Color.BLACK : Color.WHITE;
       else if (fg == 0) x = Color.luminance(y) > .18 ? Color.BLACK : Color.WHITE;
@@ -497,7 +520,9 @@ public class Main extends Activity {
 
   void settings() {
     int[] choice = {prefs.getInt("theme", 0), prefs.getInt("fg", 0), prefs.getInt("paper", 0)};
-    String[] keys = {"Тема приложения", "Цвет текста", "Фон чтения"};
+    String[] keys = {
+      getString(R.string.theme), getString(R.string.text_color), getString(R.string.background)
+    };
     LinearLayout body = box(true);
     pad(body, 20, 6);
     ScrollView sc = new ScrollView(this);
@@ -509,7 +534,7 @@ public class Main extends Activity {
       items[n].setGravity(Gravity.CENTER_VERTICAL);
       body.addView(items[n], M, W);
     }
-    TextView sample = label("Здесь будет текст документа", 19, ink, false);
+    TextView sample = label(getString(R.string.sample), 19, ink, false);
     pad(sample, 16, 16);
     body.addView(sample, M, W);
     TextView note = label("", 14, muted, false);
@@ -518,12 +543,12 @@ public class Main extends Activity {
     body.addView(note, M, W);
     AlertDialog dialog =
         new AlertDialog.Builder(this)
-            .setTitle("Настройки")
+            .setTitle(getString(R.string.settings))
             .setView(sc)
-            .setNegativeButton("Отмена", null)
-            .setNeutralButton("Сбросить", null)
+            .setNegativeButton(getString(R.string.cancel), null)
+            .setNeutralButton(getString(R.string.reset), null)
             .setPositiveButton(
-                "Применить",
+                getString(R.string.apply),
                 (a, v) -> {
                   prefs
                       .edit()
@@ -542,16 +567,12 @@ public class Main extends Activity {
           boolean dark =
               choice[0] == 0
                   ? (getApplicationContext().getResources().getConfiguration().uiMode & 48) == 32
-                  : choice[0] == 2;
-          int[] p = palette(dark, choice[1], choice[2]);
+                  : choice[0] >= 2;
+          int[] p = palette(dark, choice[0] == 3, choice[1], choice[2]);
           boolean ok = contrast(p[0], p[1]) >= 4.5;
           sample.setTextColor(p[0]);
           sample.setBackground(round(p[1], 14));
-          note.setText(
-              ok
-                  ? "Цвета чтения действуют во всех документах. В оригинале PDF сохраняются цвета"
-                      + " файла."
-                  : "Низкий контраст. Выберите более тёмный или более светлый цвет.");
+          note.setText(ok ? getString(R.string.color_note) : getString(R.string.contrast));
           dialog.getButton(-1).setEnabled(ok);
         };
     for (int n = 0; n < 3; n++) {
@@ -571,7 +592,7 @@ public class Main extends Activity {
                         a.dismiss();
                         update.run();
                       })
-                  .setNegativeButton("Отмена", null)
+                  .setNegativeButton(getString(R.string.cancel), null)
                   .show());
       pad(items[n], 4, 8);
     }
@@ -587,10 +608,13 @@ public class Main extends Activity {
   }
 
   public void onCreate(Bundle b) {
+    oled = getSharedPreferences("local", 0).getInt("theme", 0) == 3;
+    if (oled) setTheme(R.style.AppOled);
     super.onCreate(b);
+    initLabels();
     night = (getResources().getConfiguration().uiMode & 48) == 32;
-    bg = color("F5F8F6", "101513");
-    card = color("FFFFFF", "1B2421");
+    bg = oled ? Color.BLACK : color("F5F8F6", "101513");
+    card = oled ? Color.BLACK : color("FFFFFF", "1B2421");
     ink = color("132C26", "EDF5F0");
     muted = color("48615A", "B0C7BF");
     accent = color("00695B", "86DFCA");
@@ -599,7 +623,7 @@ public class Main extends Activity {
     line = color("DFE8E3", "31423B");
     prefs = getSharedPreferences("local", 0);
     int fg = prefs.getInt("fg", 0), paper = prefs.getInt("paper", 0);
-    int[] palette = palette(night, fg, paper);
+    int[] palette = palette(night, oled, fg, paper);
     readingInk = palette[0];
     readingBg = palette[1];
     customPalette = fg != 0 || paper != 0;
@@ -686,8 +710,8 @@ public class Main extends Activity {
         } catch (Exception ignored) {
         }
       if (row == null || row < 0 || row >= doc.count()) {
-        issue(doc, "Отсутствует цель внутренней ссылки", null);
-        toast("Место назначения не найдено");
+        issue(doc, getString(R.string.missing_target), null);
+        toast(getString(R.string.no_target));
         return;
       }
       int top = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
@@ -710,7 +734,7 @@ public class Main extends Activity {
     try {
       startActivity(i);
     } catch (ActivityNotFoundException | SecurityException e) {
-      toast("Нет приложения для этой ссылки");
+      toast(getString(R.string.no_handler));
     }
   }
 
@@ -781,7 +805,7 @@ public class Main extends Activity {
     for (String dest : sem.urls.extra) {
       String label =
           dest.startsWith("#page=")
-              ? "Перейти на страницу " + (1 + Integer.parseInt(dest.substring(6)))
+              ? getString(R.string.jump_page) + (1 + Integer.parseInt(dest.substring(6)))
               : dest;
       boolean overlay = w > 0;
       TextView t = label("", 16 * d.zoom, overlay ? Color.TRANSPARENT : readingInk, false);
@@ -830,7 +854,7 @@ public class Main extends Activity {
     try {
       startActivityForResult(i, 42);
     } catch (Exception e) {
-      toast("Системный выбор файла недоступен");
+      toast(getString(R.string.no_picker));
     }
   }
 
@@ -844,36 +868,36 @@ public class Main extends Activity {
 
   void home() {
     clear();
-    setTitle("Лист");
+    setTitle(getString(R.string.app_name));
     root.setBackgroundColor(bg);
     LinearLayout header = box(false);
     pad(header, 20, 14);
-    TextView brand = label("Лист", 30, ink, true);
+    TextView brand = label(getString(R.string.app_name), 30, ink, true);
     brand.setAccessibilityHeading(true);
     flex(header, brand);
     icon(
         header,
         "menu",
-        "Меню",
+        getString(R.string.menu),
         () -> {
           PopupMenu m = new PopupMenu(this, header.getChildAt(1));
           m.getMenu()
-              .add("Настройки")
+              .add(getString(R.string.settings))
               .setOnMenuItemClickListener(
                   x -> {
                     settings();
                     return true;
                   });
           m.getMenu()
-              .add("Очистить историю")
+              .add(getString(R.string.clear_history))
               .setOnMenuItemClickListener(
                   x -> {
                     new AlertDialog.Builder(this)
-                        .setTitle("Очистить историю?")
-                        .setMessage("Сами файлы останутся на месте.")
-                        .setNegativeButton("Отмена", null)
+                        .setTitle(getString(R.string.confirm_clear))
+                        .setMessage(getString(R.string.files_safe))
+                        .setNegativeButton(getString(R.string.cancel), null)
                         .setPositiveButton(
-                            "Очистить",
+                            getString(R.string.clear),
                             (a, b) -> {
                               JSONArray h = history();
                               for (int k = 0; k < h.length(); k++)
@@ -885,7 +909,7 @@ public class Main extends Activity {
                     return true;
                   });
           m.getMenu()
-              .add("О приложении")
+              .add(getString(R.string.about))
               .setOnMenuItemClickListener(
                   x -> {
                     about();
@@ -901,7 +925,7 @@ public class Main extends Activity {
     fill(root, sc);
     LinearLayout footer = box(true);
     pad(footer, 20, 16);
-    footer.addView(button("＋   Открыть документ", this::picker), M, W);
+    footer.addView(button(getString(R.string.open), this::picker), M, W);
     root.addView(footer, M, W);
     renderHome();
     checkHistory();
@@ -923,24 +947,18 @@ public class Main extends Activity {
       logo.setBackground(round(accent, 22));
       logo.setClipToOutline(true);
       empty.addView(logo, dp(80), dp(80));
-      TextView t = label("Откройте первый файл", 23, ink, true);
+      TextView t = label(getString(R.string.first), 23, ink, true);
       pad(t, 0, 16);
       t.setGravity(17);
       empty.addView(t);
-      t =
-          label(
-              "Здесь появятся недавние документы.\n"
-                  + "Можно открыть файл из проводника, почты или мессенджера.",
-              16,
-              muted,
-              false);
+      t = label(getString(R.string.welcome), 16, muted, false);
       t.setGravity(17);
       t.setLineSpacing(0, 1.16f);
       empty.addView(t);
       homeView.addView(empty, M, W);
       return;
     }
-    TextView t = label("Недавние", 18, muted, true);
+    TextView t = label(getString(R.string.recent), 18, muted, true);
     pad(t, 4, 10);
     t.setAccessibilityHeading(true);
     homeView.addView(t);
@@ -968,10 +986,10 @@ public class Main extends Activity {
       title.setEllipsize(TextUtils.TruncateAt.END);
       info.addView(title);
       String detail =
-          (j.optBoolean("temporary") ? "Временно · " : "")
-              + "Стр. "
+          (j.optBoolean("temporary") ? getString(R.string.temporary) : "")
+              + getString(R.string.page_short)
               + j.optInt("page")
-              + " из "
+              + getString(R.string.of)
               + j.optInt("pages")
               + "   "
               + bytes(j.optLong("bytes"));
@@ -986,11 +1004,11 @@ public class Main extends Activity {
       icon(
           row,
           "menu",
-          "Действия с файлом " + name,
+          getString(R.string.actions) + name,
           () -> {
             PopupMenu menu = new PopupMenu(this, row.getChildAt(1));
             menu.getMenu()
-                .add("Убрать из истории")
+                .add(getString(R.string.remove))
                 .setOnMenuItemClickListener(
                     x -> {
                       forget(s);
@@ -1036,7 +1054,7 @@ public class Main extends Activity {
 
   void open(Uri u, int flags, Bundle saved) {
     if (!"content".equals(u.getScheme()) || u.getAuthority() == null) {
-      toast("Откройте файл через системный диалог");
+      toast(getString(R.string.open_system));
       if (homeView == null) home();
       return;
     }
@@ -1049,10 +1067,10 @@ public class Main extends Activity {
     LinearLayout loading = box(true);
     loading.setGravity(17);
     loading.addView(new ProgressBar(this));
-    TextView t = label("Открываем документ…", 18, muted, false);
+    TextView t = label(getString(R.string.loading), 18, muted, false);
     pad(t, 8, 16);
     loading.addView(t);
-    loading.addView(button("Отмена", this::home));
+    loading.addView(button(getString(R.string.cancel), this::home));
     fill(root, loading);
     JSONArray h = history();
     for (int i = 0; i < h.length(); i++) {
@@ -1091,7 +1109,7 @@ public class Main extends Activity {
               }
             } catch (Exception ignored) {
             }
-            if (TextUtils.isEmpty(d.name)) d.name = "Документ";
+            if (TextUtils.isEmpty(d.name)) d.name = getString(R.string.document);
             d.ext = d.name.substring(d.name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             if (!d.ext.matches("pdf|fb2|epub|docx?|odt|txt|rtf|md|markdown|x?html?|zip|xml")) {
               String e = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(d.mime);
@@ -1144,6 +1162,7 @@ public class Main extends Activity {
                       || prefix.contains("/ObjStm")
                       || prefix.contains("/Marked")
                       || prefix.contains("/StructParents")
+                      || prefix.contains("/Outlines")
                       || prefix.contains("/Annots")
                       || prefix.contains("/Linearized")) {
                     byte[] bytes = new byte[(int) length];
@@ -1204,20 +1223,18 @@ public class Main extends Activity {
             d.pdf = null;
             String reason =
                 ex instanceof SecurityException
-                    ? "Нужен доступ к файлу или пароль."
+                    ? getString(R.string.need_access)
                     : ex instanceof FileNotFoundException
-                        ? "Файл недоступен. Выберите его заново."
-                        : ex instanceof IOException
-                                && ex.getMessage() != null
-                                && ex.getMessage().matches("^[А-Я].*")
-                            ? ex.getMessage()
-                            : "Не удалось прочитать файл. Проверьте формат и защиту документа.";
+                        ? getString(R.string.unavailable)
+                        : ex instanceof IOException && knownError(ex) != null
+                            ? knownError(ex)
+                            : getString(R.string.read_failed);
             runOnUiThread(
                 () -> {
                   if (token == rev) {
                     home();
-                    issue(d, "Открытие файла", ex);
-                    msg("Не удалось открыть", reason);
+                    issue(d, getString(R.string.opening), ex);
+                    msg(getString(R.string.failed), reason);
                   }
                 });
           } finally {
@@ -1250,22 +1267,22 @@ public class Main extends Activity {
     list.setVerticalScrollBarEnabled(true);
     list.setSelector(new ColorDrawable(0));
     list.setCacheColorHint(0);
-    list.setBackgroundColor(d.paper() ? color("D4DDD9", "090D0C") : readingBg);
+    list.setBackgroundColor(d.paper() ? oled ? Color.BLACK : color("D4DDD9", "090D0C") : readingBg);
     fill(root, list);
     adapter = new Pages(d);
     list.setAdapter(adapter);
     bottom = box(false);
     pad(bottom, 4, 4);
     root.addView(bottom, M, W);
-    icon(bottom, "prev", "Предыдущая страница", () -> go(current() - 1));
+    icon(bottom, "prev", getString(R.string.previous_page), () -> go(current() - 1));
     number = label("", 15, accent, true);
     number.setGravity(17);
     number.setMinHeight(dp(48));
     action(number, tint, 24, this::jump);
     flex(bottom, number);
-    icon(bottom, "next", "Следующая страница", () -> go(current() + 1));
-    icon(bottom, "-", "Уменьшить", () -> zoom(d.zoom / 1.2f));
-    icon(bottom, "+", "Увеличить", () -> zoom(d.zoom * 1.2f));
+    icon(bottom, "next", getString(R.string.next_page), () -> go(current() + 1));
+    icon(bottom, "-", getString(R.string.zoom_out), () -> zoom(d.zoom / 1.2f));
+    icon(bottom, "+", getString(R.string.zoom_in), () -> zoom(d.zoom * 1.2f));
     list.setOnScrollListener(
         new AbsListView.OnScrollListener() {
           public void onScroll(AbsListView v, int f, int c, int n) {
@@ -1313,11 +1330,13 @@ public class Main extends Activity {
     if (!s.contentEquals(number.getText())) {
       number.setText(s);
       number.setContentDescription(
-          (doc.pdf == null && !doc.mapped ? "Расчётная страница " : "Страница ")
+          (doc.pdf == null && !doc.mapped
+                  ? getString(R.string.estimated_prefix)
+                  : getString(R.string.page_prefix))
               + n
-              + " из "
+              + getString(R.string.of)
               + doc.pages
-              + ". Перейти к странице");
+              + getString(R.string.jump_suffix));
     }
   }
 
@@ -1330,7 +1349,7 @@ public class Main extends Activity {
     field = null;
     bar.removeAllViews();
     if (adapter != null) adapter.notifyDataSetChanged();
-    icon(bar, "back", "Назад", this::back);
+    icon(bar, "back", getString(R.string.back), this::back);
     caption = label(doc.name, 17, ink, true);
     caption.setSingleLine();
     caption.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -1338,11 +1357,17 @@ public class Main extends Activity {
     flex(bar, caption);
     if (doc.pdf != null) {
       TextView mode =
-          label(doc.simple ? (doc.pdf != null ? "PDF" : "Вид") : "Аа", 17, accent, true);
+          label(
+              doc.simple
+                  ? (doc.pdf != null ? "PDF" : getString(R.string.view))
+                  : getString(R.string.aa),
+              17,
+              accent,
+              true);
       mode.setContentDescription(
           doc.simple
-              ? (doc.pdf != null ? "Показать оригинал PDF" : "Показать с оформлением")
-              : "Текстовый режим. Изменяемый размер шрифта");
+              ? (doc.pdf != null ? getString(R.string.show_pdf) : getString(R.string.show_layout))
+              : getString(R.string.show_text));
       mode.setGravity(17);
       mode.setMinWidth(dp(50));
       mode.setMinHeight(dp(48));
@@ -1350,68 +1375,149 @@ public class Main extends Activity {
       pad(mode, 6, 0);
       bar.addView(mode);
     }
-    icon(bar, "find", "Поиск по документу", this::searchBar);
-    icon(bar, "menu", "Меню документа", this::menu);
+    icon(bar, "find", getString(R.string.search), this::searchBar);
+    icon(bar, "menu", getString(R.string.document_menu), this::menu);
+  }
+
+  boolean hasContents(Doc d) {
+    if (d.contents != null) return !d.contents.isEmpty();
+    if (d.pdf != null)
+      return d.tags != null && (!d.tags.bookmarks.isEmpty() || !d.tags.headingPages.isEmpty());
+    d.contents = new ArrayList<>();
+    for (int i = 0; i < d.rows.size(); i++) {
+      Book.Row row = d.rows.get(i);
+      if (row.head && !row.text.trim().isEmpty())
+        d.contents.add(new PdfTags.Entry(row.text, i, -1));
+    }
+    return !d.contents.isEmpty();
+  }
+
+  AlertDialog indexing;
+
+  void openContents(Doc d) {
+    if (d.contents != null) {
+      showContents(d);
+      return;
+    }
+    AlertDialog wait =
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.contents)
+            .setView(new ProgressBar(this))
+            .setNegativeButton(R.string.cancel, (v, i) -> v.cancel())
+            .show();
+    indexing = wait;
+    java.util.concurrent.atomic.AtomicBoolean cancelled =
+        new java.util.concurrent.atomic.AtomicBoolean();
+    wait.setOnDismissListener(v -> cancelled.set(true));
+    io.execute(
+        () -> {
+          List<PdfTags.Entry> entries = new ArrayList<>();
+          HashSet<String> seen = new HashSet<>();
+          for (int page : d.tags.headingPages) {
+            if (cancelled.get() || doc != d) return;
+            try (PdfRenderer.Page pg = d.pdf.openPage(page)) {
+              String text = d.extract(pg);
+              for (PdfTags.Part part : inspect(d, pg, text).page.parts) {
+                if (!part.heading()) continue;
+                String title = text.substring(part.start, part.end).trim().replaceAll("\\s+", " ");
+                if (title.isEmpty()) continue;
+                entries.add(new PdfTags.Entry(title, page, part.start));
+                seen.add(page + "|" + title);
+                if (entries.size() >= 10000) break;
+              }
+            } catch (Exception ignored) {
+            }
+            if (entries.size() >= 10000) break;
+          }
+          for (PdfTags.Entry e : d.tags.bookmarks)
+            if (seen.add(e.row + "|" + e.title)) entries.add(e);
+          entries.sort(Comparator.comparingInt(e -> e.row));
+          runOnUiThread(
+              () -> {
+                if (doc != d || !wait.isShowing()) return;
+                wait.dismiss();
+                indexing = null;
+                d.contents = entries;
+                showContents(d);
+              });
+        });
+  }
+
+  void showContents(Doc d) {
+    if (d.contents.isEmpty()) {
+      emptyContents();
+      return;
+    }
+    String[] titles = new String[d.contents.size()];
+    for (int i = 0; i < titles.length; i++) titles[i] = d.contents.get(i).title;
+    new AlertDialog.Builder(this)
+        .setTitle(R.string.contents)
+        .setItems(
+            titles,
+            (a, k) -> {
+              if (doc != d) return;
+              PdfTags.Entry e = d.contents.get(k);
+              if (d.paper()) list.pan = 0;
+              move(e.row, 0);
+              pendingHeading = e.offset;
+            })
+        .show();
+  }
+
+  void emptyContents() {
+    toast(getString(R.string.empty_contents));
   }
 
   void menu() {
     PopupMenu m = new PopupMenu(this, bar.getChildAt(bar.getChildCount() - 1));
-    if (doc.pdf == null) {
-      ArrayList<Integer> indices = new ArrayList<>();
-      ArrayList<String> titles = new ArrayList<>();
-      for (int k = 0; k < doc.rows.size(); k++)
-        if (doc.rows.get(k).head) {
-          indices.add(k);
-          titles.add(doc.rows.get(k).text);
-        }
-      if (!indices.isEmpty())
-        m.getMenu()
-            .add(0, 5, 0, "Содержание")
-            .setOnMenuItemClickListener(
-                x -> {
-                  new AlertDialog.Builder(this)
-                      .setTitle("Содержание")
-                      .setItems(titles.toArray(new String[0]), (a, k) -> move(indices.get(k), 0))
-                      .show();
-                  return true;
-                });
-    }
+    if (hasContents(doc))
+      m.getMenu()
+          .add(0, 5, 0, R.string.contents)
+          .setOnMenuItemClickListener(
+              x -> {
+                openContents(doc);
+                return true;
+              });
     String[] names = {
-      "Свойства файла",
-      "Поделиться",
-      "Перейти к странице",
-      "Масштаб · " + Math.round(doc.zoom * 100) + "%",
-      "Открыть другой файл"
+      getString(R.string.properties),
+      getString(R.string.share),
+      getString(R.string.go_page),
+      getString(R.string.zoom_label) + Math.round(doc.zoom * 100) + "%",
+      getString(R.string.open_another)
     };
     for (int i = 0; i < names.length; i++) m.getMenu().add(0, i, i, names[i]);
-    m.getMenu().add(0, 6, 9, "Настройки");
-    m.getMenu().add(0, 7, 10, "О приложении");
+    m.getMenu().add(0, 6, 9, getString(R.string.settings));
+    m.getMenu().add(0, 7, 10, getString(R.string.about));
     m.setOnMenuItemClickListener(
         x -> {
           Doc d = doc;
           switch (x.getItemId()) {
             case 0:
               msg(
-                  "Свойства файла",
+                  getString(R.string.properties),
                   d.name
-                      + "\n\nФормат   "
+                      + getString(R.string.format)
                       + d.ext.toUpperCase(Locale.ROOT)
-                      + "\nРазмер   "
-                      + (d.bytes < 0 ? "неизвестен" : bytes(d.bytes))
+                      + getString(R.string.size)
+                      + (d.bytes < 0 ? getString(R.string.unknown) : bytes(d.bytes))
                       + "\n"
-                      + (d.pdf == null && !d.mapped ? "Расчётных страниц" : "Страниц")
+                      + (d.pdf == null && !d.mapped
+                          ? getString(R.string.estimated_pages)
+                          : getString(R.string.pages))
                       + "   "
                       + d.pages
                       + (d.reported > 0 && d.reported != d.pages
-                          ? "\nПо данным Word   " + d.reported
+                          ? getString(R.string.word_pages) + d.reported
                           : "")
                       + (d.modified > 0
-                          ? "\nИзменён   "
+                          ? getString(R.string.modified)
                               + java.text.DateFormat.getDateTimeInstance()
                                   .format(new Date(d.modified))
                           : "")
                       + "\n\n"
-                      + (d.remember ? "Доступ сохранён" : "Временный доступ"));
+                      + (d.remember
+                          ? getString(R.string.saved)
+                          : getString(R.string.temporary_access)));
               break;
             case 1:
               Intent i =
@@ -1421,9 +1527,9 @@ public class Main extends Activity {
                       .addFlags(1);
               i.setClipData(ClipData.newRawUri(d.name, d.uri));
               try {
-                startActivity(Intent.createChooser(i, "Поделиться"));
+                startActivity(Intent.createChooser(i, getString(R.string.share)));
               } catch (Exception e) {
-                toast("Откройте файл через системный диалог для отправки");
+                toast(getString(R.string.share_hint));
               }
               break;
             case 2:
@@ -1431,14 +1537,14 @@ public class Main extends Activity {
               break;
             case 3:
               new AlertDialog.Builder(this)
-                  .setTitle("Масштаб")
+                  .setTitle(getString(R.string.zoom))
                   .setItems(
                       !d.paper()
                           ? new String[] {"75%", "100%", "125%", "150%", "200%", "250%", "300%"}
                           : new String[] {
                             "80%",
                             "90%",
-                            "По ширине",
+                            getString(R.string.fit),
                             "125%",
                             "150%",
                             "200%",
@@ -1471,16 +1577,19 @@ public class Main extends Activity {
   void jump() {
     EditText e = new EditText(this);
     e.setInputType(2);
-    e.setHint("От 1 до " + doc.pages);
+    e.setHint(getString(R.string.range) + doc.pages);
     e.setText("" + (current() + 1));
     e.selectAll();
     pad(e, 24, 12);
     AlertDialog a =
         new AlertDialog.Builder(this)
-            .setTitle(doc.pdf == null && !doc.mapped ? "Расчётная страница" : "Страница")
+            .setTitle(
+                doc.pdf == null && !doc.mapped
+                    ? getString(R.string.estimated_page)
+                    : getString(R.string.page))
             .setView(e)
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Перейти", null)
+            .setNegativeButton(getString(R.string.cancel), null)
+            .setPositiveButton(getString(R.string.go), null)
             .create();
     a.setOnShowListener(
         x ->
@@ -1503,11 +1612,11 @@ public class Main extends Activity {
     e.requestFocus();
   }
 
-  int pending = -1;
+  int pending = -1, pendingHeading = -1;
 
   void go(int n) {
     if (n < 0 || n >= doc.pages) {
-      say(n < 0 ? "Начало документа" : "Конец документа");
+      say(n < 0 ? getString(R.string.start) : getString(R.string.end));
       return;
     }
     move(doc.first(n), 0);
@@ -1515,6 +1624,7 @@ public class Main extends Activity {
 
   void move(int row, int top) {
     doc.preferred = doc.page(row);
+    pendingHeading = -1;
     pending = row;
     list.setSelectionFromTop(row, top);
     updateNumber();
@@ -1525,6 +1635,18 @@ public class Main extends Activity {
         });
   }
 
+  View headingView(View v, int offset) {
+    if (Integer.valueOf(offset).equals(v.getTag(R.string.contents))) return v;
+    if (v instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) v;
+      for (int i = 0; i < group.getChildCount(); i++) {
+        View result = headingView(group.getChildAt(i), offset);
+        if (result != null) return result;
+      }
+    }
+    return null;
+  }
+
   void focusRow(int row) {
     if (row != pending || list == null) return;
     View child = list.getChildAt(row - list.getFirstVisiblePosition());
@@ -1532,6 +1654,38 @@ public class Main extends Activity {
     if (child instanceof ContentRow) child = ((ContentRow) child).content();
     if (child instanceof TableLine && ((TableLine) child).target != null)
       child = ((TableLine) child).target;
+    if (pendingHeading >= 0) {
+      View target = headingView(child, pendingHeading);
+      if (target == null) return;
+      if (!target.isLaidOut()) {
+        target.addOnLayoutChangeListener(
+            new View.OnLayoutChangeListener() {
+              public void onLayoutChange(
+                  View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                v.post(
+                    () -> {
+                      if (v.isAttachedToWindow() && pendingHeading >= 0) focusRow(row);
+                    });
+              }
+            });
+        return;
+      }
+      pendingHeading = -1;
+      pending = -1;
+      if (child instanceof Sheet) {
+        Sheet sheet = (Sheet) child;
+        list.pan = Math.max(0, Math.min(sheet.width - list.getWidth(), target.getLeft() - dp(18)));
+        for (int i = 0; i < list.getChildCount(); i++)
+          if (list.getChildAt(i) instanceof Sheet) ((Sheet) list.getChildAt(i)).shift();
+      }
+      Rect rect = new Rect();
+      target.getDrawingRect(rect);
+      list.offsetDescendantRectToMyCoords(target, rect);
+      list.scrollListBy(Math.max(0, rect.top - dp(24)));
+      target.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+      return;
+    }
     if (child instanceof Flow) child = focusTarget(child);
     if (child instanceof Sheet) {
       Sheet sh = (Sheet) child;
@@ -1549,10 +1703,10 @@ public class Main extends Activity {
   void searchBar() {
     searching = true;
     bar.removeAllViews();
-    icon(bar, "close", "Закрыть поиск", this::normalBar);
+    icon(bar, "close", getString(R.string.close_search), this::normalBar);
     field = new EditText(this);
     field.setSingleLine();
-    field.setHint("Найти");
+    field.setHint(getString(R.string.find));
     field.setImeOptions(3);
     field.setInputType(1 | 524288);
     field.setTextSize(17);
@@ -1563,8 +1717,8 @@ public class Main extends Activity {
           find(1);
           return true;
         });
-    icon(bar, "prev", "Предыдущее совпадение", () -> find(-1));
-    icon(bar, "next", "Следующее совпадение", () -> find(1));
+    icon(bar, "prev", getString(R.string.previous_result), () -> find(-1));
+    icon(bar, "next", getString(R.string.next_result), () -> find(1));
     field.requestFocus();
     EditText f = field;
     f.post(
@@ -1576,7 +1730,7 @@ public class Main extends Activity {
   void find(int dir) {
     String q = field.getText().toString().trim();
     if (q.isEmpty()) {
-      field.setError("Введите текст");
+      field.setError(getString(R.string.enter_text));
       return;
     }
     getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -1617,7 +1771,7 @@ public class Main extends Activity {
                       move(r, 0);
                       String context =
                           s.substring(Math.max(0, index - 28), Math.min(s.length(), until + 45));
-                      say("Страница " + (d.page(r) + 1) + ". " + context);
+                      say(getString(R.string.page_prefix) + (d.page(r) + 1) + ". " + context);
                     });
                 return;
               }
@@ -1631,7 +1785,7 @@ public class Main extends Activity {
                 if (seq == findSeq) {
                   hit = -1;
                   adapter.notifyDataSetChanged();
-                  toast("Совпадений нет");
+                  toast(getString(R.string.not_found));
                 }
               });
         });
@@ -1661,7 +1815,7 @@ public class Main extends Activity {
                 (list.pan + list.getWidth() / 2f) * scale - list.getWidth() / 2f));
     adapter.notifyDataSetChanged();
     list.setSelectionFromTop(r, Math.round(off * scale));
-    say("Масштаб " + Math.round(z * 100) + " процентов");
+    say(getString(R.string.zoom_prefix) + Math.round(z * 100) + getString(R.string.percent));
   }
 
   class ReaderList extends ListView {
@@ -1803,10 +1957,13 @@ public class Main extends Activity {
     d.simple = !d.simple;
     list.pan = 0;
     normalBar();
-    list.setBackgroundColor(d.paper() ? color("D4DDD9", "090D0C") : readingBg);
+    list.setBackgroundColor(d.paper() ? oled ? Color.BLACK : color("D4DDD9", "090D0C") : readingBg);
     list.setAdapter(adapter = new Pages(d));
     list.setSelectionFromTop(r, off);
-    String msg = d.simple ? "Текстовый режим" : d.pdf != null ? "Оригинал PDF" : "С оформлением";
+    String msg =
+        d.simple
+            ? getString(R.string.text_mode)
+            : d.pdf != null ? getString(R.string.original) : getString(R.string.formatted);
     toast(msg);
     list.post(
         () -> {
@@ -1977,7 +2134,8 @@ public class Main extends Activity {
       boolean image = p.image(), header = p.heading(), cell = r != null && r.table >= 0;
       String part =
           image
-              ? ("Изображение" + (r.alt == null || r.alt.trim().isEmpty() ? "" : ". " + r.alt))
+              ? (getString(R.string.image)
+                  + (r.alt == null || r.alt.trim().isEmpty() ? "" : ". " + r.alt))
               : text.substring(p.start, p.end).trim();
       if (part.isEmpty() && !cell) continue;
       boolean active = hit == n && which >= p.start && which < p.end;
@@ -1989,6 +2147,7 @@ public class Main extends Activity {
               header || cell && r.kind.equals("/TH"));
       t.setImportantForAccessibility(1);
       t.setAccessibilityHeading(header);
+      if (header) t.setTag(R.string.contents, p.start);
       if (image) {
         t.setContentDescription(part);
         if (!overlay) t.setText(part);
@@ -2136,7 +2295,8 @@ public class Main extends Activity {
         return;
       }
       removeAllViews();
-      addView(label("Страница " + (n + 1) + "…", 18 * d.zoom, readingInk, false));
+      addView(
+          label(getString(R.string.page_prefix) + (n + 1) + "…", 18 * d.zoom, readingInk, false));
       if (!d.requested.add(n)) return;
       io.execute(
           () -> {
@@ -2184,9 +2344,7 @@ public class Main extends Activity {
             t,
             paintText(
                 s.isEmpty()
-                    ? "Страница "
-                        + (n + 1)
-                        + ". Нет текста. Откройте оригинал для просмотра изображения."
+                    ? getString(R.string.page_prefix) + (n + 1) + getString(R.string.no_text)
                     : s,
                 n,
                 0,
@@ -2219,7 +2377,9 @@ public class Main extends Activity {
 
     void bind(Doc d, String id, String alt, int width) {
       setContentDescription(
-          alt == null || alt.trim().isEmpty() ? "Изображение" : "Изображение. " + alt);
+          alt == null || alt.trim().isEmpty()
+              ? getString(R.string.image)
+              : getString(R.string.image_prefix) + alt);
       setImportantForAccessibility(1);
       setMaxHeight(
           Math.max(
@@ -2267,7 +2427,7 @@ public class Main extends Activity {
 
     void missing() {
       setImageResource(android.R.drawable.ic_menu_gallery);
-      setContentDescription(getContentDescription() + ". Формат изображения недоступен");
+      setContentDescription(getContentDescription() + getString(R.string.bad_image));
     }
   }
 
@@ -2651,7 +2811,7 @@ public class Main extends Activity {
                     done = true;
                     String value =
                         result.isEmpty()
-                            ? "Страница " + (n + 1) + ". Нет доступного текста. Возможно, это скан."
+                            ? getString(R.string.page_prefix) + (n + 1) + getString(R.string.scan)
                             : result;
                     String[] lines = value.split("\n");
                     int longest = 1;
@@ -2667,7 +2827,7 @@ public class Main extends Activity {
                     layer.setVisibility(overlay.getChildCount() > 0 ? INVISIBLE : VISIBLE);
                     extras(d, n, sem, overlay, wide, high);
                     if (result.isEmpty() && overlay.getChildCount() == 0)
-                      badge.setText((n + 1) + "  ·  Без текста");
+                      badge.setText((n + 1) + getString(R.string.no_text_badge));
                     if (pending == n && sel >= 0 && d.paper()) {
                       list.pan =
                           Math.max(0, Math.min(width - list.getWidth(), tx * width - dp(24)));
@@ -2683,9 +2843,9 @@ public class Main extends Activity {
               runOnUiThread(
                   () -> {
                     if (doc == d && version == token) {
-                      issue(d, "Отображение страницы " + (n + 1), e);
-                      badge.setText("Ошибка страницы " + (n + 1));
-                      layer.setText("Не удалось отобразить страницу " + (n + 1));
+                      issue(d, getString(R.string.rendering) + (n + 1), e);
+                      badge.setText(getString(R.string.page_error) + (n + 1));
+                      layer.setText(getString(R.string.render_failed) + (n + 1));
                     }
                   });
             }

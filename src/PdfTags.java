@@ -273,11 +273,13 @@ final class PdfTags {
   static PdfTags index(byte[] bytes, int count) {
     try {
       String data = new String(bytes, ISO_8859_1);
-      if (!data.contains("/StructTreeRoot")
+      if (!data.contains("/Outlines")
+          && !data.contains("/StructTreeRoot")
           && !data.contains("/ObjStm")
           && !data.contains("/Annots")) return null;
       PdfTags tags = new PdfTags();
       tags.read(data);
+      tags.indexHeadings();
       return tags.pages.size() == count ? tags : null;
     } catch (Exception | StackOverflowError | OutOfMemoryError ex) {
       return null;
@@ -331,6 +333,8 @@ final class PdfTags {
         Dict named = dict(root.get("Dests"));
         if (named != null) for (String key : named.keySet()) destinations.put(key, named.get(key));
         if (names != null) readDestinations(names.get("Dests"), 0);
+        Dict outline = dict(root.get("Outlines"));
+        if (outline != null) readOutline(outline.get("First"), 0, new IdentityHashMap<>());
         if (tree == null) return;
         roleMap = dict(tree.get("RoleMap"));
         walk(tree.get("K"), null, null, 0);
@@ -372,6 +376,49 @@ final class PdfTags {
 
   static float number(Object v) {
     return v instanceof Integer ? (Integer) v : Float.parseFloat(String.valueOf(v));
+  }
+
+  static final class Entry {
+    final String title;
+    final int row, offset;
+
+    Entry(String title, int row, int offset) {
+      this.title = title;
+      this.row = row;
+      this.offset = offset;
+    }
+  }
+
+  final List<Entry> bookmarks = new ArrayList<>();
+  final List<Integer> headingPages = new ArrayList<>();
+
+  void readOutline(Object item, int depth, IdentityHashMap<Dict, Boolean> seen) {
+    if (depth > 32) return;
+    for (Dict node = dict(item);
+        node != null && seen.size() < 10000;
+        node = dict(node.get("Next"))) {
+      if (seen.put(node, true) != null) return;
+      String title = str(ref(node.get("Title"))).trim();
+      Object dest = node.get("Dest");
+      Dict a = dict(node.get("A"));
+      if (dest == null && a != null && a.name("S").equals("/GoTo")) dest = a.get("D");
+      int page = destinationPage(dest);
+      if (page >= 0 && page < pages.size() && !title.isEmpty())
+        bookmarks.add(new Entry(title, page, -1));
+      readOutline(node.get("First"), depth + 1, seen);
+    }
+  }
+
+  void indexHeadings() {
+    for (int i = 0; i < pages.size(); i++) {
+      Map<Integer, Role> map = roles.get(pages.get(i));
+      if (map != null)
+        for (Role r : map.values())
+          if (r.kind.matches("/H[1-6]?")) {
+            headingPages.add(i);
+            break;
+          }
+    }
   }
 
   int destinationPage(Object target) {

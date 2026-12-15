@@ -118,6 +118,7 @@ final class Refs {
   // Temporary markers carry field results through the paragraph splitter.
   final List<String> destinations = new ArrayList<>();
   final String prefix = "\ue001" + UUID.randomUUID().toString().substring(0, 8) + ":";
+  final String heading = prefix + "H\ue002";
   final Pattern token = Pattern.compile(prefix + "(\\d{1,7}|-)\\ue002");
   final List<String> bookmarks = new ArrayList<>();
   final Pattern bookmark = Pattern.compile(prefix + "B(\\d{1,7})\\ue002");

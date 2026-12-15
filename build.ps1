@@ -19,8 +19,8 @@ function Invoke-BuildStep($exe){ & $exe @args; if($LASTEXITCODE){throw "$exe exi
 $classes="build/classes-"+[guid]::NewGuid().ToString("N")
 New-Item -ItemType Directory -Force build,$classes | Out-Null
 Invoke-BuildStep "$Bt\aapt2.exe" compile --dir res -o build/res.zip
-Invoke-BuildStep "$Bt\aapt2.exe" link -I "$Sdk\android.jar" --manifest AndroidManifest.xml -o build/base.apk build/res.zip
-$sources=(Get-ChildItem src -Filter *.java).FullName
+Invoke-BuildStep "$Bt\aapt2.exe" link --java build/generated -I "$Sdk\android.jar" --manifest AndroidManifest.xml -o build/base.apk build/res.zip
+$sources=(Get-ChildItem src,build/generated -Recurse -Filter *.java).FullName
 Invoke-BuildStep javac -encoding UTF-8 --release 11 -classpath "$Sdk\android.jar" -d $classes @sources
 Invoke-BuildStep jar cf build/classes.jar -C $classes .
 Invoke-BuildStep java -cp "$Bt\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 35 --lib "$Sdk\android.jar" --output $classes build/classes.jar

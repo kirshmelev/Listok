@@ -201,7 +201,7 @@ final class Rich extends DefaultHandler {
       throw new SAXException("size");
     captureLink();
     linkStart = 0;
-    boolean head = (para.heading || titles > 0 || header) && !inRow;
+    boolean head = b.image == null && (para.heading || titles > 0 || header) && !inRow;
     b.align = para.align;
     b.indent = para.indent;
     if (out.starts.isEmpty()
@@ -271,7 +271,7 @@ final class Rich extends DefaultHandler {
     flush();
     b.image = key;
     b.alt = desc;
-    emit(desc.isEmpty() ? "Изображение" : desc);
+    emit(desc.isEmpty() ? "\ufffc" : desc);
   }
 
   boolean block(String n) {
@@ -416,7 +416,7 @@ final class Rich extends DefaultHandler {
       if (block(n)) {
         flush();
         para = new Style();
-        header = n.matches("h[1-6]?|subtitle");
+        header = n.matches("h[1-6]?|subtitle") || "heading".equals(a(at, "role"));
         if (n.equals("title")) titles++;
         if (n.equals("li")) text.append("•  ");
         if (n.equals("blockquote")) para.indent = 600;

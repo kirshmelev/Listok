@@ -14,11 +14,11 @@ class Book {
   static final int LIMIT = 24 * 1024 * 1024;
 
   static IOException bad() {
-    return new IOException("Формат повреждён, защищён или не поддерживается.");
+    return new IOException("bad_format");
   }
 
   static IOException big() {
-    return new IOException("Документ слишком велик для безопасного открытия.");
+    return new IOException("too_large");
   }
 
   static byte[] read(InputStream is, int max) throws IOException {
@@ -277,6 +277,10 @@ class Book {
   }
 
   void add(String t, boolean h) throws IOException {
+    if (t.contains(refs.heading)) {
+      h = true;
+      t = t.replace(refs.heading, "");
+    }
     t = t.trim();
     if (t.isEmpty()) return;
     if ((total += t.length()) > 8000000) throw big();
@@ -300,7 +304,10 @@ class Book {
   }
 
   void plain(String s, boolean md) throws IOException {
-    if (md) s = refs.markdown(s);
+    if (md)
+      s =
+          refs.markdown(
+              s.replaceAll("(?m)^([^\\r\\n\\s][^\\r\\n]*)\\R(?:=+|-+)[ \\t]*\\r?$", "# $1"));
     BufferedReader r = new BufferedReader(new StringReader(s));
     String l;
     Rich.Grid g = null;
@@ -341,8 +348,9 @@ class Book {
         }
       }
       g = null;
-      boolean h = md && l.startsWith("#");
+      boolean h = md && l.matches(" {0,3}#{1,6}\\s+.*");
       if (h) {
+        l = l.trim();
         String slug =
             l.replaceFirst("^#+\\s*", "")
                 .trim()
@@ -495,8 +503,9 @@ class Book {
     }
   }
 
-  static String html(String s) {
+  String html(String s) {
     return s.replaceAll("(?is)<(script|style|head)\\b[^>]*>.*?</\\1>", "")
+        .replaceAll("(?i)<h[1-6]\\b[^>]*>", "\n" + refs.heading)
         .replaceAll("(?i)</?(p|br|div|li|h[1-6]|tr)\\b[^>]*>", "\n")
         .replaceAll("<[^>]+>", " ")
         .replace("&lt;", "<")
@@ -550,6 +559,6 @@ class Book {
       }
     }
     prepare();
-    if (rows.isEmpty()) throw new IOException("Не удалось найти читаемый текст.");
+    if (rows.isEmpty()) throw new IOException("no_content");
   }
 }

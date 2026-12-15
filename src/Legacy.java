@@ -78,7 +78,7 @@ class Legacy {
     for (int i = 0; i < mini.length; i++) mini[i] = d(table, 4 * i);
     byte[] doc = stream("WordDocument");
     int flags = w(doc, 10);
-    if ((flags & 0x100) != 0) throw new IOException("Документ защищён паролем.");
+    if ((flags & 0x100) != 0) throw new IOException("password");
     byte[] t = stream((flags & 512) == 0 ? "0Table" : "1Table");
     int p = d(doc, 418), limit = d(doc, 76);
     while (t[p] == 1) p += 3 + w(t, p + 1);
@@ -87,6 +87,7 @@ class Legacy {
     p += 5;
     if (count <= 0 || count > t.length / 12) throw Book.bad();
     StringBuilder out = new StringBuilder();
+    BitSet headingEnds = headingEnds(doc, t), marks = new BitSet();
     for (int i = 0; i < count; i++) {
       int start = d(t, p + 4 * i);
       if (start >= limit) break;
@@ -94,6 +95,13 @@ class Legacy {
       int fc = d(t, p + 4 * (count + 1) + 8 * i + 2);
       boolean compact = (fc & 0x40000000) != 0;
       if (n < 0 || n > 8000000 - out.length()) throw Book.big();
+      int fileOffset = compact ? (fc & 0x3fffffff) / 2 : fc, width = compact ? 1 : 2;
+      if (fileOffset >= 0 && fileOffset <= doc.length - n * width) {
+        for (int endFc = headingEnds.nextSetBit(fileOffset + 1);
+            endFc >= 0 && endFc <= fileOffset + n * width;
+            endFc = headingEnds.nextSetBit(endFc + 1))
+          marks.set(out.length() + (endFc - fileOffset) / width - 1);
+      }
       out.append(
           new String(
               doc,
@@ -101,7 +109,49 @@ class Legacy {
               compact ? n : 2 * n,
               compact ? Charset.forName("windows-1252") : UTF_16LE));
     }
-    return wordFields(withBookmarks(doc, t, out.toString(), refs), refs);
+    String raw = withBookmarks(doc, t, out.toString(), refs);
+    if (!marks.isEmpty()) {
+      StringBuilder tagged = new StringBuilder();
+      int start = 0;
+      for (int i = 0; i < out.length(); i++)
+        if (out.charAt(i) == '\r') {
+          int j = raw.indexOf('\r', start);
+          if (j < 0) break;
+          if (marks.get(i)) tagged.append(refs.heading);
+          tagged.append(raw, start, j + 1);
+          start = j + 1;
+        }
+      raw = tagged.append(raw.substring(start)).toString();
+    }
+    return wordFields(raw, refs);
+  }
+
+  // MS-DOC PlcBtePapx -> PapxFkp. Built-in paragraph styles 1..9 are Heading 1..9.
+  static BitSet headingEnds(byte[] doc, byte[] table) {
+    BitSet ends = new BitSet();
+    try {
+      int index = 154 + 13 * 8, base = d(doc, index), length = d(doc, index + 4);
+      if (length < 12 || base < 0 || base > table.length - length || (length - 4) % 8 != 0)
+        return ends;
+      int count = (length - 4) / 8;
+      BitSet seen = new BitSet();
+      for (int i = 0; i < Math.min(count, 65536); i++) {
+        int page = d(table, base + 4 * (count + 1 + i)) & 0x3fffff;
+        if (page >= doc.length / 512 || seen.get(page)) continue;
+        seen.set(page);
+        int p = page * 512, n = doc[p + 511] & 255;
+        if (n > 29) continue;
+        for (int j = 0; j < n; j++) {
+          int off = (doc[p + 4 * (n + 1) + 13 * j] & 255) * 2;
+          if (off < 4 * (n + 1) + 13 * n || off > 507) continue;
+          int style = w(doc, p + off + (doc[p + off] == 0 ? 2 : 1));
+          int end = d(doc, p + 4 * (j + 1));
+          if (style >= 1 && style <= 9 && end > 0 && end <= doc.length) ends.set(end);
+        }
+      }
+    } catch (IndexOutOfBoundsException ignored) {
+    }
+    return ends;
   }
 
   static String withBookmarks(byte[] fib, byte[] table, String text, Refs refs) {
@@ -150,6 +200,13 @@ class Legacy {
     String s = new String(b, ISO_8859_1);
     Charset cs = Charset.forName(s.contains("\\ansicpg1251") ? "windows-1251" : "windows-1252");
     StringBuilder o = new StringBuilder();
+    Set<Integer> headingStyles = new HashSet<>();
+    java.util.regex.Matcher styles =
+        java.util.regex.Pattern.compile(
+                "(?i)\\{\\\\s(\\d{1,5})\\b[^{};]{0,512}?(?:\\\\outlinelevel[0-8]\\b|heading\\s*[1-9]\\s*;)")
+            .matcher(s);
+    while (styles.find()) headingStyles.add(Integer.parseInt(styles.group(1)));
+    boolean heading = false;
     String field = null;
     int fieldDepth = -1;
     int depth = 0, skip = 0, uc = 1, ignore = 0;
@@ -225,7 +282,17 @@ class Legacy {
             case "footer":
               skip = depth;
               break;
+            case "pard":
+              heading = false;
+              break;
+            case "outlinelevel":
+              heading = num >= 0 && num <= 8;
+              break;
+            case "s":
+              heading = headingStyles.contains(num);
+              break;
             case "par":
+              if (heading) o.append(refs.heading);
             case "line":
               o.append('\n');
               break;
@@ -246,6 +313,7 @@ class Legacy {
       if (ignore > 0) ignore--;
       else if (skip == 0) o.append(c);
     }
+    if (heading) o.append(refs.heading);
     return o.toString();
   }
 }

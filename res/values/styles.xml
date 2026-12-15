@@ -1,4 +1,21 @@
 <resources>
 <style name="App" parent="android:style/Theme.Material.Light.NoActionBar">
 <item name="android:fontFamily">sans</item><item name="android:colorAccent">#00685D</item><item name="android:windowBackground">#F6F8F5</item><item name="android:windowLightStatusBar">true</item><item name="android:windowLightNavigationBar">true</item>
-</style></resources>
+</style>
+<style name="AppOled" parent="android:style/Theme.Material.NoActionBar">
+    <item name="android:windowBackground">#000000</item>
+    <item name="android:colorBackground">#000000</item>
+    <item name="android:colorBackgroundFloating">#000000</item>
+    <item name="android:colorAccent">#86DFCA</item>
+    <item name="android:alertDialogTheme">@style/OledDialog</item>
+    <item name="android:popupMenuStyle">@style/OledMenu</item>
+</style>
+<style name="OledDialog" parent="android:style/Theme.Material.Dialog.Alert">
+    <item name="android:windowBackground">@drawable/oled_surface</item>
+    <item name="android:colorBackgroundFloating">#000000</item>
+    <item name="android:colorAccent">#86DFCA</item>
+</style>
+<style name="OledMenu" parent="android:style/Widget.Material.PopupMenu">
+    <item name="android:popupBackground">@drawable/oled_surface</item>
+</style>
+</resources>
