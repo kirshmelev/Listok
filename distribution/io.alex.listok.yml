@@ -1,0 +1,24 @@
+Categories:
+  - Ebook Reader
+  - Reading
+License: MIT
+SourceCode: https://github.com/kirshmelev/Listok
+IssueTracker: https://github.com/kirshmelev/Listok/issues
+Changelog: https://github.com/kirshmelev/Listok/blob/main/CHANGELOG.md
+
+AutoName: Listok
+
+RepoType: git
+Repo: https://github.com/kirshmelev/Listok.git
+
+Builds:
+  - versionName: 2.0.1
+    versionCode: 7
+    commit: v2.0.1
+    output: build/Listok-unsigned.apk
+    build: python3 tools/build.py --sdk $$SDK$$
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags
+CurrentVersion: 2.0.1
+CurrentVersionCode: 7

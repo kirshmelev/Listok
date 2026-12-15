@@ -1,7 +1,7 @@
 param(
   [string]$Jdk=$env:JAVA_HOME,
   [string]$SdkRoot=$env:ANDROID_HOME,
-  [string]$Platform="android-37",
+  [string]$Platform="android-37.2",
   [string]$BuildTools="37.0.0",
   [string]$Sdk,
   [string]$Bt,

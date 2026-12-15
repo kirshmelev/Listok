@@ -177,7 +177,7 @@ public class Main extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "2.0";
+      return "2.0.1";
     }
   }
 
@@ -225,9 +225,20 @@ public class Main extends Activity {
   }
 
   void about() {
+    LinearLayout body = box(true);
+    pad(body, 22, 8);
+    body.addView(label(getString(R.string.about_text), 16, ink, false), M, W);
+    body.addView(
+        button(
+            getString(R.string.privacy),
+            () -> msg(getString(R.string.privacy), getString(R.string.privacy_text))),
+        M,
+        W);
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(body);
     new AlertDialog.Builder(this)
         .setTitle(getString(R.string.about_title) + versionName())
-        .setMessage(getString(R.string.about_text))
+        .setView(scroll)
         .setNeutralButton(getString(R.string.feedback), (a, b) -> feedback())
         .setPositiveButton(getString(R.string.close), null)
         .show();

@@ -1,0 +1,14 @@
+Open a PDF from a message, check a table in a Word document or pick up a book where you left off. Choose a file in Listok or open it directly from another app.
+
+• Read PDF, DOC, DOCX, FB2, zipped FB2, EPUB, ODT, RTF, TXT, HTML, XHTML and Markdown.
+• Pinch to zoom or use the zoom buttons. Switch from the original PDF to adjustable text with Aa.
+• Search in both directions. Jump to a page or use the table of contents when headings or PDF bookmarks are available.
+• Navigate text with TalkBack. Supported headings, links, images and tables expose accessibility information.
+• Choose light, dark or AMOLED, follow the system theme or set your own reading colors.
+• Reopen recent documents at their saved position and share the original file.
+
+Document processing runs on your device. No account, ads, analytics or internet permission. External links open in other apps at your request.
+
+Word documents and ebooks adapt to the screen. Page numbers and layout may differ from the original. Accessibility depends on the structure of the source file. Image-only scans need separate text recognition.
+
+Requires Android 15 or later. Available in English and Russian.

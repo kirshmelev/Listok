@@ -1,4 +1,7 @@
-# Лист 2.0
+# Лист 2.0.1
+
+[![Android](https://github.com/kirshmelev/Listok/actions/workflows/build.yml/badge.svg)](https://github.com/kirshmelev/Listok/actions/workflows/build.yml)
+[MIT](LICENSE) · [Конфиденциальность](PRIVACY.md) · [Публикация](distribution/PUBLISH.md)
 
 [English](README.en.md) | [История версий](CHANGELOG.md)
 
@@ -42,7 +45,7 @@
 
 ## Сборка для Windows
 
-Нужны JDK 21, Android SDK Platform 37 и Build Tools 37.0.0. Укажите JAVA_HOME и ANDROID_HOME и из корня проекта запустите в PowerShell
+Нужны JDK 21, Android SDK Platform 37.2 и Build Tools 37.0.0. Укажите JAVA_HOME и ANDROID_HOME и из корня проекта запустите в PowerShell
 
 ```powershell
 .\build.ps1
@@ -65,6 +68,7 @@ python fixtures.py
 python office.py
 python tagged.py
 python links.py
+python contents.py
 python contents.py
 javac -encoding UTF-8 -d ../build/test ../src/Book.java ../src/Legacy.java ../src/Rich.java ../src/PdfTags.java ../src/Refs.java Check.java LinkCheck.java ContentsCheck.java
 java -cp ../build/test io.alex.listok.Check

@@ -38,3 +38,10 @@ __pycache__/
 *.iml
 .DS_Store
 Thumbs.db
+*.jceks
+*.der
+*.asc
+service-account*.json
+play-account*.json
+*.pepk
+.venv/

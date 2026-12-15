@@ -1,4 +1,7 @@
-# Listok 2.0
+# Listok 2.0.1
+
+[![Android](https://github.com/kirshmelev/Listok/actions/workflows/build.yml/badge.svg)](https://github.com/kirshmelev/Listok/actions/workflows/build.yml)
+[MIT](LICENSE) · [Privacy](PRIVACY.md) · [Distribution](distribution/PUBLISH.md)
 
 [Русский](README.md)
 
@@ -20,6 +23,6 @@ History keeps up to 32 references and reading positions on device. Entries expir
 
 ## Build and test
 
-On Windows set JAVA_HOME to JDK 21 and ANDROID_HOME to an Android SDK with platform 37 and Build Tools 37.0.0. Run `./build.ps1` from PowerShell. The unsigned APK appears in `build/Listok-unsigned.apk`. For a signed build pass `-Key` and `-PasswordFile` with paths outside the checkout. Never commit signing files.
+On Windows set JAVA_HOME to JDK 21 and ANDROID_HOME to an Android SDK with platform 37.2 and Build Tools 37.0.0. Run `./build.ps1` from PowerShell. The unsigned APK appears in `build/Listok-unsigned.apk`. For a signed build pass `-Key` and `-PasswordFile` with paths outside the checkout. Never commit signing files.
 
 See [test commands](README.md#проверки) for the synthetic document suite. It uses Java 21 and Python 3 with Pillow. The optional accessibility probe runs separately on an emulator.

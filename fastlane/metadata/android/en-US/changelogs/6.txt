@@ -1,0 +1,1 @@
+PDF headings and bookmarks now appear in the table of contents. Added an AMOLED theme and Android language selection.
