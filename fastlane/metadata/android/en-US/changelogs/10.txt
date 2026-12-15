@@ -1,0 +1,1 @@
+History stores up to 256 recent documents and their reading positions. Optional shared-storage access lets Listok reopen previously chosen local files after temporary access expires. History, loading, and rendering code now live in separate components for easier maintenance. Requires Android 15 or later.

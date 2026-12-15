@@ -1,4 +1,4 @@
-# Лист 2.1.1
+# Лист 2.2
 
 [![Android](https://github.com/kirshmelev/Listok/actions/workflows/build.yml/badge.svg)](https://github.com/kirshmelev/Listok/actions/workflows/build.yml)
 [MIT](LICENSE) · [Конфиденциальность](PRIVACY.md) · [Публикация](distribution/PUBLISH.md)

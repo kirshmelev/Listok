@@ -183,7 +183,7 @@ public class Main extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "2.1.1";
+      return "2.2";
     }
   }
 

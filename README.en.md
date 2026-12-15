@@ -1,4 +1,4 @@
-# Listok 2.1.1
+# Listok 2.2
 
 [![Android](https://github.com/kirshmelev/Listok/actions/workflows/build.yml/badge.svg)](https://github.com/kirshmelev/Listok/actions/workflows/build.yml)
 [MIT](LICENSE) · [Privacy](PRIVACY.md) · [Distribution](distribution/PUBLISH.md)
