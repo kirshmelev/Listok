@@ -59,6 +59,7 @@ final class Rich extends DefaultHandler {
     int tr, align, indent;
     String image, alt;
     boolean header;
+    List<Refs.Link> links = Collections.emptyList();
     ArrayList<Run> runs = new ArrayList<>();
   }
 
@@ -67,6 +68,31 @@ final class Rich extends DefaultHandler {
   final String file;
   final boolean word;
   final Map<String, String> links = new HashMap<>(), parent = new HashMap<>();
+  final Map<String, String> hyperlinkRels = new HashMap<>();
+  String activeLink;
+  int linkStart;
+  StringBuilder instruction;
+  boolean captureInstruction;
+
+  void beginLink(String href) {
+    endLink();
+    activeLink = Refs.resolve(file, href);
+    linkStart = text.length();
+  }
+
+  void captureLink() {
+    if (activeLink != null && text.length() > linkStart) {
+      if (b.links.isEmpty()) b.links = new ArrayList<>();
+      Refs.put(b.links, linkStart, text.length(), activeLink);
+    }
+    linkStart = text.length();
+  }
+
+  void endLink() {
+    captureLink();
+    activeLink = null;
+  }
+
   final Map<String, Style> styles = new HashMap<>();
   String phase = "", id = "", alt = "", binary, linkBase;
   StringBuilder base64;
@@ -141,6 +167,7 @@ final class Rich extends DefaultHandler {
         if (m.find()) out.reported = num(m.group(1));
       }
     }
+    out.anchor(Refs.key(file, ""));
     parse(raw, "body");
     flush();
   }
@@ -172,6 +199,8 @@ final class Rich extends DefaultHandler {
   void emit(String value) throws SAXException {
     if (out.rows.size() > 100000 || (out.total += value.length()) > 8000000)
       throw new SAXException("size");
+    captureLink();
+    linkStart = 0;
     boolean head = (para.heading || titles > 0 || header) && !inRow;
     b.align = para.align;
     b.indent = para.indent;
@@ -256,6 +285,8 @@ final class Rich extends DefaultHandler {
       return;
     }
     if (phase.equals("rels")) {
+      if (n.equals("Relationship") && a(at, "Type").endsWith("/hyperlink"))
+        hyperlinkRels.put(a(at, "Id"), a(at, "Target"));
       if (n.equals("Relationship") && !"External".equals(a(at, "TargetMode")))
         links.put(a(at, "Id"), a(at, "Target"));
       return;
@@ -273,8 +304,12 @@ final class Rich extends DefaultHandler {
       prop(style, n, v, at);
       return;
     }
-    if (n.matches(
-        "description|script|style|head|del|instrText|settings|automatic-styles|Fallback|delText")) {
+    if (word && n.equals("instrText")) {
+      if (instruction == null) instruction = new StringBuilder();
+      captureInstruction = true;
+      return;
+    }
+    if (n.matches("description|script|style|head|del|settings|automatic-styles|Fallback|delText")) {
       skip = 1;
       return;
     }
@@ -322,6 +357,26 @@ final class Rich extends DefaultHandler {
       if (n.equals("tcW")) cell.width = num(a(at, "w"));
     }
     if (word) {
+      if (n.equals("bookmarkStart")) out.anchor(Refs.key(file, a(at, "name")));
+      if (n.equals("hyperlink")) {
+        String dest = hyperlinkRels.get(a(at, "id")), anchor = a(at, "anchor");
+        if (dest == null && !anchor.isEmpty()) dest = "#" + anchor;
+        else if (dest != null && !anchor.isEmpty() && !dest.contains("#")) dest += "#" + anchor;
+        beginLink(dest);
+      }
+      if (n.equals("fldSimple")) beginLink(Refs.field(a(at, "instr")));
+      if (n.equals("fldChar")) {
+        String kind = a(at, "fldCharType");
+        if (kind.equals("begin")) instruction = new StringBuilder();
+        if (kind.equals("separate") && instruction != null) {
+          beginLink(Refs.field(instruction.toString()));
+          instruction = null;
+        }
+        if (kind.equals("end")) {
+          endLink();
+          instruction = null;
+        }
+      }
       if (n.equals("sectPr")) sectionEnd = true;
       if (n.equals("type") && v.equals("continuous")) sectionEnd = false;
       if (n.equals("p")) {
@@ -366,6 +421,10 @@ final class Rich extends DefaultHandler {
         if (n.equals("li")) text.append("•  ");
         if (n.equals("blockquote")) para.indent = 600;
       }
+      String anchor = a(at, "id");
+      if (anchor.isEmpty() && n.matches("a|bookmark|bookmark-start")) anchor = a(at, "name");
+      if (!anchor.isEmpty()) out.anchor(Refs.key(file, anchor));
+      if (n.equals("a")) beginLink(a(at, "href"));
       if (n.matches("image|img")) picture(a(at, n.equals("img") ? "src" : "href"), a(at, "alt"));
       if (n.matches("br|line-break")) text.append('\n');
       if (n.equals("soft-page-break")) page(true);
@@ -388,6 +447,8 @@ final class Rich extends DefaultHandler {
       return;
     }
     if (!phase.equals("body")) return;
+    if (n.equals("a") || n.equals("hyperlink") || n.equals("fldSimple")) endLink();
+    if (word && n.equals("instrText")) captureInstruction = false;
     if (n.equals("binary") && base64 != null) {
       try {
         if (out.imageBytes < 20 * 1024 * 1024 && base64.length() < 11000000) {
@@ -453,6 +514,8 @@ final class Rich extends DefaultHandler {
       return;
     }
     if (word) {
+      if (captureInstruction && instruction != null && instruction.length() < 4096)
+        instruction.append(ch, start, len);
       if (readText) text.append(ch, start, len);
       return;
     }

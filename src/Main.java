@@ -171,6 +171,117 @@ public class Main extends Activity {
     Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
   }
 
+  static final String SUPPORT = "support@kirshmelev.ru";
+
+  String versionName() {
+    try {
+      return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+    } catch (Exception ignored) {
+      return "1.3";
+    }
+  }
+
+  String formatName(Doc d) {
+    if (d == null
+        || d.ext == null
+        || !d.ext.matches("pdf|docx?|epub|fb2|xml|zip|odt|x?html?|txt|md|markdown|rtf"))
+      return "не определён";
+    return d.ext.equals("zip") ? "FB2.ZIP" : d.ext.toUpperCase(Locale.ROOT);
+  }
+
+  void issue(Doc d, String stage, Throwable e) {
+    String detail = stage + " · " + formatName(d);
+    if (e != null) {
+      detail += " · " + e.getClass().getSimpleName();
+      for (StackTraceElement f : e.getStackTrace())
+        if (f.getClassName().startsWith("io.alex.listok.")) {
+          detail +=
+              " · "
+                  + f.getClassName().substring("io.alex.listok.".length())
+                  + "."
+                  + f.getMethodName()
+                  + " ("
+                  + f.getLineNumber()
+                  + ")";
+          break;
+        }
+    }
+    prefs.edit().putString("error", detail).putString("errorVersion", versionName()).apply();
+  }
+
+  void about() {
+    new AlertDialog.Builder(this)
+        .setTitle("Лист  " + versionName())
+        .setMessage(
+            "Локальный просмотр документов • Android 15+\n\n"
+                + "PDF, FB2, EPUB, DOC, DOCX, ODT, RTF, TXT, HTML, Markdown.\n\n"
+                + "Масштаб меняется двумя пальцами или кнопками. В PDF кнопка «Аа» включает"
+                + " текстовый режим.\n\n"
+                + "История хранит ссылки. Временный файл исчезнет из истории при потере"
+                + " доступа.\n\n"
+                + "«Обратная связь» откроет черновик письма с техническими данными. Перед отправкой"
+                + " его можно изменить.")
+        .setNeutralButton("Обратная связь", (a, b) -> feedback())
+        .setPositiveButton("Закрыть", null)
+        .show();
+  }
+
+  void feedback() {
+    String version = versionName();
+    String subject = "Лист " + version + " — обратная связь";
+    String error = prefs.getString("error", "");
+    String body =
+        "Мой комментарий\n\n\nЧто я делал(а) и что произошло\n\n\nОжидаемый результат\n\n\n"
+            + "—— Технические данные ——\nЛист "
+            + version
+            + "\nAndroid "
+            + Build.VERSION.RELEASE
+            + " (API "
+            + Build.VERSION.SDK_INT
+            + ")"
+            + "\nУстройство — "
+            + Build.MANUFACTURER
+            + " "
+            + Build.MODEL
+            + "\nМасштаб системного шрифта — "
+            + Math.round(getResources().getConfiguration().fontScale * 100)
+            + "%"
+            + "\nТема — "
+            + (night ? "тёмная" : "светлая")
+            + "\nПоследний открытый формат — "
+            + prefs.getString("lastFormat", "нет данных")
+            + "\nПоследняя ошибка — "
+            + (error.isEmpty()
+                ? "не зафиксирована"
+                : error + " · версия " + prefs.getString("errorVersion", ""))
+            + "\n";
+    Uri uri =
+        Uri.parse(
+            "mailto:" + SUPPORT + "?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body));
+    Intent email =
+        new Intent(Intent.ACTION_SENDTO, uri)
+            .putExtra(Intent.EXTRA_EMAIL, new String[] {SUPPORT})
+            .putExtra(Intent.EXTRA_SUBJECT, subject)
+            .putExtra(Intent.EXTRA_TEXT, body);
+    try {
+      startActivity(email);
+    } catch (ActivityNotFoundException | SecurityException ex) {
+      String template = SUPPORT + "\n" + subject + "\n\n" + body;
+      new AlertDialog.Builder(this)
+          .setTitle("Почтовое приложение не найдено")
+          .setMessage(template)
+          .setPositiveButton(
+              "Скопировать",
+              (a, b) -> {
+                getSystemService(android.content.ClipboardManager.class)
+                    .setPrimaryClip(ClipData.newPlainText("Обратная связь", template));
+                toast("Письмо скопировано");
+              })
+          .setNegativeButton("Закрыть", null)
+          .show();
+    }
+  }
+
   void msg(String t, String s) {
     new AlertDialog.Builder(this)
         .setTitle(t)
@@ -315,6 +426,7 @@ public class Main extends Activity {
   }
 
   void clear() {
+    returnPoint = null;
     remember();
     rev++;
     historyRev++;
@@ -438,7 +550,7 @@ public class Main extends Activity {
           note.setText(
               ok
                   ? "Цвета чтения действуют во всех документах. В оригинале PDF сохраняются цвета"
-                        + " файла."
+                      + " файла."
                   : "Низкий контраст. Выберите более тёмный или более светлый цвет.");
           dialog.getButton(-1).setEnabled(ok);
         };
@@ -547,9 +659,165 @@ public class Main extends Activity {
     super.onDestroy();
   }
 
+  int[] returnPoint;
+  long returnDeadline;
+  boolean arrived;
+
+  void checkReturn() {
+    if (returnPoint == null || list == null) return;
+    int distance = Math.abs(current() - returnPoint[3]);
+    if (distance <= 1) arrived = true;
+    if ((arrived && distance > 2) || SystemClock.elapsedRealtime() > returnDeadline)
+      returnPoint = null;
+  }
+
+  void follow(String target) {
+    if (doc == null || list == null || target == null) return;
+    if (target.startsWith("@") || target.startsWith("#page=")) {
+      Integer row = null;
+      if (target.startsWith("@")) {
+        row = doc.anchors.get(target);
+        int hash = target.indexOf('#');
+        if (row == null && hash > 0 && target.substring(1, hash).endsWith("/" + doc.name))
+          row = doc.anchors.get("@/index.html" + target.substring(hash));
+      } else
+        try {
+          row = Integer.parseInt(target.substring(6));
+        } catch (Exception ignored) {
+        }
+      if (row == null || row < 0 || row >= doc.count()) {
+        issue(doc, "Отсутствует цель внутренней ссылки", null);
+        toast("Место назначения не найдено");
+        return;
+      }
+      int top = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
+      int[] origin = {position(), top, current(), doc.page(row)};
+      if (searching) normalBar();
+      move(row, 0);
+      returnPoint = origin;
+      arrived = false;
+      returnDeadline = SystemClock.elapsedRealtime() + 60000;
+      return;
+    }
+    String safe = Refs.external(target);
+    if (safe == null) return;
+    Uri uri = Uri.parse(safe);
+    String scheme = uri.getScheme();
+    Intent i;
+    if ("mailto".equals(scheme)) i = new Intent(Intent.ACTION_SENDTO, uri);
+    else if ("tel".equals(scheme)) i = new Intent(Intent.ACTION_DIAL, uri);
+    else i = new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE);
+    try {
+      startActivity(i);
+    } catch (ActivityNotFoundException | SecurityException e) {
+      toast("Нет приложения для этой ссылки");
+    }
+  }
+
+  class InlineLink extends URLSpan {
+    final boolean transparent;
+    final String destination;
+
+    InlineLink(String target, boolean overlay) {
+      super(target.startsWith("@") ? "#" + Uri.encode(target.substring(1)) : target);
+      destination = target;
+      transparent = overlay;
+    }
+
+    public void onClick(View v) {
+      follow(destination);
+    }
+
+    public void updateDrawState(TextPaint p) {
+      if (transparent) {
+        p.setColor(Color.TRANSPARENT);
+        p.setUnderlineText(false);
+        return;
+      }
+      if (!customPalette) p.setColor(night ? 0xff94dcff : 0xff0055a0);
+      p.setUnderlineText(true);
+    }
+  }
+
+  void bindText(
+      TextView view, CharSequence value, List<Refs.Link> links, int offset, boolean overlay) {
+    SpannableString styled =
+        value instanceof SpannableString ? (SpannableString) value : new SpannableString(value);
+    InlineLink only = null;
+    int count = 0;
+    for (Refs.Link l : links) {
+      int start = Math.max(0, l.start - offset), end = Math.min(value.length(), l.end - offset);
+      if (end <= start
+          || l.target.startsWith("@")
+              && !doc.anchors.containsKey(l.target)
+              && !l.target.contains("#")) continue;
+      InlineLink url = new InlineLink(l.target, overlay);
+      styled.setSpan(url, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+      count++;
+      if (value.subSequence(0, start).toString().trim().isEmpty()
+          && value.subSequence(end, value.length()).toString().trim().isEmpty()) only = url;
+    }
+    view.setOnClickListener(null);
+    view.setMovementMethod(
+        !overlay && count > 0 && only == null
+            ? android.text.method.LinkMovementMethod.getInstance()
+            : null);
+    view.setText(styled, TextView.BufferType.SPANNABLE);
+    view.setFocusable(false);
+    view.setClickable(false);
+    view.setLongClickable(false);
+    if (only != null) {
+      InlineLink action = only;
+      view.setOnClickListener(v -> action.onClick(v));
+    }
+  }
+
+  void pdfText(TextView t, CharSequence s, Semantic sem, int offset, boolean original) {
+    bindText(t, s, sem == null ? Collections.emptyList() : sem.urls.links, offset, original);
+  }
+
+  void extras(Doc d, int n, Semantic sem, ViewGroup parent, int w, int h) {
+    if (sem == null) return;
+    for (String dest : sem.urls.extra) {
+      String label =
+          dest.startsWith("#page=")
+              ? "Перейти на страницу " + (1 + Integer.parseInt(dest.substring(6)))
+              : dest;
+      boolean overlay = w > 0;
+      TextView t = label("", 16 * d.zoom, overlay ? Color.TRANSPARENT : readingInk, false);
+      t.setImportantForAccessibility(1);
+      bindText(
+          t, label, Collections.singletonList(new Refs.Link(0, label.length(), dest)), 0, overlay);
+      if (overlay) {
+        for (PdfLinks.Area area : sem.urls.areas)
+          if (area.target.equals(dest)) {
+            RectF r = area.rect;
+            FrameLayout.LayoutParams lp =
+                new FrameLayout.LayoutParams(
+                    Math.max(1, Math.round(r.width() * w)),
+                    Math.max(1, Math.round(r.height() * h)));
+            lp.leftMargin = (int) (r.left * w);
+            lp.topMargin = (int) (r.top * h);
+            parent.addView(t, lp);
+            break;
+          }
+      } else {
+        pad(t, 0, 9);
+        parent.addView(t, M, W);
+      }
+    }
+  }
+
   void back() {
+    checkReturn();
     if (searching) normalBar();
-    else if (homeView == null) home();
+    else if (list != null && returnPoint != null) {
+      int[] prev = returnPoint;
+      returnPoint = null;
+      move(prev[0], prev[1]);
+      doc.preferred = prev[2];
+      updateNumber();
+    } else if (homeView == null) home();
     else finish();
   }
 
@@ -620,14 +888,7 @@ public class Main extends Activity {
               .add("О приложении")
               .setOnMenuItemClickListener(
                   x -> {
-                    msg(
-                        "Лист  1.2.1",
-                        "Локальный просмотр документов • Android 15+\n\n"
-                            + "PDF, FB2, EPUB, DOC, DOCX, ODT, RTF, TXT, HTML, Markdown.\n\n"
-                            + "Масштаб меняется двумя пальцами или кнопками. Двойное касание без"
-                            + " диктора меняет масштаб. В текстовых форматах страницы условные.\n\n"
-                            + "История хранит ссылки. Временный файл исчезнет из неё, если доступ"
-                            + " будет потерян.");
+                    about();
                     return true;
                   });
           m.show();
@@ -883,6 +1144,7 @@ public class Main extends Activity {
                       || prefix.contains("/ObjStm")
                       || prefix.contains("/Marked")
                       || prefix.contains("/StructParents")
+                      || prefix.contains("/Annots")
                       || prefix.contains("/Linearized")) {
                     byte[] bytes = new byte[(int) length];
                     int pos = 0;
@@ -954,6 +1216,7 @@ public class Main extends Activity {
                 () -> {
                   if (token == rev) {
                     home();
+                    issue(d, "Открытие файла", ex);
                     msg("Не удалось открыть", reason);
                   }
                 });
@@ -976,6 +1239,7 @@ public class Main extends Activity {
   }
 
   void showDoc(Doc d) {
+    prefs.edit().putString("lastFormat", formatName(d)).apply();
     root.removeAllViews();
     setTitle(d.name);
     bar = box(false);
@@ -1005,7 +1269,10 @@ public class Main extends Activity {
     list.setOnScrollListener(
         new AbsListView.OnScrollListener() {
           public void onScroll(AbsListView v, int f, int c, int n) {
-            if (doc == d && list != null) updateNumber();
+            if (doc == d && list != null) {
+              updateNumber();
+              checkReturn();
+            }
           }
 
           public void onScrollStateChanged(AbsListView v, int s) {
@@ -1118,6 +1385,7 @@ public class Main extends Activity {
     };
     for (int i = 0; i < names.length; i++) m.getMenu().add(0, i, i, names[i]);
     m.getMenu().add(0, 6, 9, "Настройки");
+    m.getMenu().add(0, 7, 10, "О приложении");
     m.setOnMenuItemClickListener(
         x -> {
           Doc d = doc;
@@ -1185,6 +1453,9 @@ public class Main extends Activity {
                                       : new float[] {.8f, .9f, 1, 1.25f, 1.5f, 2, 2.5f, 3, 4})
                                   [k]))
                   .show();
+              break;
+            case 7:
+              about();
               break;
             case 6:
               settings();
@@ -1448,6 +1719,23 @@ public class Main extends Activity {
                   return true;
                 }
 
+                public boolean onSingleTapConfirmed(MotionEvent e) {
+                  if (list != ReaderList.this || doc == null || !doc.paper() || pinch) return false;
+                  for (int i = 0; i < getChildCount(); i++) {
+                    if (!(getChildAt(i) instanceof Sheet)) continue;
+                    Sheet sh = (Sheet) getChildAt(i);
+                    if (sh.linkMap == null || sh.width == 0 || sh.height == 0) continue;
+                    float x = (e.getX() - sh.getLeft() - sh.image.getTranslationX()) / sh.width;
+                    float y = (e.getY() - sh.getTop()) / sh.height;
+                    for (PdfLinks.Area a : sh.linkMap.areas)
+                      if (a.rect.contains(x, y)) {
+                        follow(a.target);
+                        return true;
+                      }
+                  }
+                  return false;
+                }
+
                 public boolean onDoubleTap(MotionEvent e) {
                   zoom(doc.zoom > 1.05f ? 1 : 1.75f);
                   return true;
@@ -1573,6 +1861,7 @@ public class Main extends Activity {
 
   static class Semantic {
     final PdfTags.Page page;
+    PdfLinks urls = new PdfLinks();
     final ArrayList<RectF> bounds = new ArrayList<>();
 
     Semantic(PdfTags.Page p) {
@@ -1604,6 +1893,10 @@ public class Main extends Activity {
       } catch (Exception ignored) {
       }
     Semantic sem = new Semantic(result);
+    try {
+      sem.urls = PdfLinks.read(pg, text, d.pages, d.tags);
+    } catch (Exception ignored) {
+    }
     int checks = 0;
     for (PdfTags.Part p : result.parts) {
       RectF rect = null;
@@ -1707,7 +2000,11 @@ public class Main extends Activity {
                 info.setText(null);
               }
             });
-      } else t.setText(overlay ? part : paintText(part, n, p.start, null, true));
+      } else {
+        int offset = p.start;
+        while (offset < p.end && text.charAt(offset) <= 32) offset++;
+        pdfText(t, overlay ? part : paintText(part, n, offset, null, true), sem, offset, overlay);
+      }
       if (active) t.setTag("match");
       t.setId(View.generateViewId());
       if (previous != null) t.setAccessibilityTraversalAfter(previous.getId());
@@ -1883,7 +2180,8 @@ public class Main extends Activity {
         TextView t = label("", 18 * d.zoom, readingInk, false);
         t.setImportantForAccessibility(1);
         t.setLineSpacing(0, 1.22f);
-        t.setText(
+        pdfText(
+            t,
             paintText(
                 s.isEmpty()
                     ? "Страница "
@@ -1893,10 +2191,14 @@ public class Main extends Activity {
                 n,
                 0,
                 null,
-                true));
+                true),
+            sem,
+            0,
+            false);
         addView(t, M, W);
         bringMatch(t, n, 0);
       }
+      extras(d, n, sem, this, 0, 0);
       if (pending == n)
         post(
             () -> {
@@ -2049,7 +2351,12 @@ public class Main extends Activity {
           String value = r.text.substring(Math.min(end, c.at), end);
           TextView t = label("", 16 * d.zoom, readingInk, b.header);
           t.setImportantForAccessibility(1);
-          t.setText(value.isEmpty() ? "—" : paintText(value, row, c.at, b, false));
+          bindText(
+              t,
+              value.isEmpty() ? "—" : paintText(value, row, c.at, b, false),
+              r.links,
+              c.at,
+              false);
           t.setMinHeight(dp(30));
           t.setGravity(Gravity.CENTER_VERTICAL);
           t.setAccessibilityHeading(b.header);
@@ -2186,7 +2493,7 @@ public class Main extends Activity {
           dp(20),
           dp(9));
       t.setTextColor(readingInk);
-      t.setText(paintText(r.text, i, 0, b, d.simple));
+      bindText(t, paintText(r.text, i, 0, b, d.simple), r.links, 0, false);
       bringMatch(t, i, 0);
       return box;
     }
@@ -2194,6 +2501,7 @@ public class Main extends Activity {
 
   class Sheet extends FrameLayout {
     FrameLayout overlay;
+    PdfLinks linkMap;
     TextView layer;
     ImageView image;
     TextView badge;
@@ -2201,6 +2509,11 @@ public class Main extends Activity {
     float z;
     volatile int version;
     boolean done;
+
+    // Real PDF hit testing uses the annotation rectangles, never approximate text bounds.
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+      return true;
+    }
 
     Sheet() {
       super(Main.this);
@@ -2269,6 +2582,7 @@ public class Main extends Activity {
       badge.setText("" + (n + 1));
       if (old != n) {
         image.setImageDrawable(null);
+        linkMap = null;
         layer.setText("");
         overlay.removeAllViews();
         layer.setVisibility(VISIBLE);
@@ -2347,9 +2661,11 @@ public class Main extends Activity {
                         0, Math.max(1, Math.min(step * .72f, wide / (float) longest)));
                     layer.setLineSpacing(
                         Math.max(0, step - layer.getLineHeight() + layer.getLineSpacingExtra()), 1);
-                    layer.setText(value);
+                    linkMap = sem.urls;
+                    pdfText(layer, value, sem, 0, true);
                     semanticViews(d, n, result, sem, overlay, wide, high);
                     layer.setVisibility(overlay.getChildCount() > 0 ? INVISIBLE : VISIBLE);
+                    extras(d, n, sem, overlay, wide, high);
                     if (result.isEmpty() && overlay.getChildCount() == 0)
                       badge.setText((n + 1) + "  ·  Без текста");
                     if (pending == n && sel >= 0 && d.paper()) {
@@ -2367,6 +2683,7 @@ public class Main extends Activity {
               runOnUiThread(
                   () -> {
                     if (doc == d && version == token) {
+                      issue(d, "Отображение страницы " + (n + 1), e);
                       badge.setText("Ошибка страницы " + (n + 1));
                       layer.setText("Не удалось отобразить страницу " + (n + 1));
                     }

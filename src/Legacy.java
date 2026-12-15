@@ -51,7 +51,7 @@ class Legacy {
     throw Book.bad();
   }
 
-  String doc() throws IOException {
+  String doc(Refs refs) throws IOException {
     sector = 1 << w(b, 30);
     if (sector != 512 && sector != 4096) throw Book.bad();
     int blocks = d(b, 44);
@@ -101,15 +101,57 @@ class Legacy {
               compact ? n : 2 * n,
               compact ? Charset.forName("windows-1252") : UTF_16LE));
     }
-    return out.toString()
+    return wordFields(withBookmarks(doc, t, out.toString(), refs), refs);
+  }
+
+  static String withBookmarks(byte[] fib, byte[] table, String text, Refs refs) {
+    try {
+      int names = d(fib, 154 + 21 * 8), bk = d(fib, 154 + 22 * 8), len = d(fib, 154 + 22 * 8 + 4);
+      if (len < 12 || w(table, names) != 65535) return text;
+      int count = w(table, names + 2), extra = w(table, names + 4), p = names + 6;
+      if (count > 10000 || len < 8 * count + 4) return text;
+      StringBuilder result = new StringBuilder();
+      int last = 0;
+      for (int i = 0; i < count; i++) {
+        int n = w(table, p);
+        p += 2;
+        if (n > 1024) return text;
+        String name = new String(table, p, n * 2, UTF_16LE);
+        p += n * 2 + extra;
+        int cp = d(table, bk + 4 * i);
+        if (cp < last || cp > text.length()) continue;
+        result.append(text, last, cp).append(refs.destination(Refs.key("legacy", name)));
+        last = cp;
+      }
+      return result.append(text, last, text.length()).toString();
+    } catch (IndexOutOfBoundsException ignored) {
+      return text;
+    }
+  }
+
+  static String wordFields(String input, Refs refs) {
+    java.util.regex.Matcher fields =
+        java.util.regex.Pattern.compile("\\x13([^\\x13-\\x15]{1,8192})\\x14([^\\x13-\\x15]*)\\x15")
+            .matcher(input);
+    StringBuffer clean = new StringBuffer();
+    while (fields.find()) {
+      String target = Refs.resolve("legacy", Refs.field(fields.group(1)));
+      fields.appendReplacement(
+          clean, java.util.regex.Matcher.quoteReplacement(refs.mark(fields.group(2), target)));
+    }
+    return fields
+        .appendTail(clean)
+        .toString()
         .replaceAll("\\x13[^\\x14\\x15]*[\\x14\\x15]", "")
         .replaceAll("[\\x00-\\x06\\x08\\x0e-\\x1f]", "");
   }
 
-  static String rtf(byte[] b) throws IOException {
+  static String rtf(byte[] b, Refs refs) throws IOException {
     String s = new String(b, ISO_8859_1);
     Charset cs = Charset.forName(s.contains("\\ansicpg1251") ? "windows-1251" : "windows-1252");
     StringBuilder o = new StringBuilder();
+    String field = null;
+    int fieldDepth = -1;
     int depth = 0, skip = 0, uc = 1, ignore = 0;
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
@@ -118,6 +160,10 @@ class Legacy {
         continue;
       }
       if (c == '}') {
+        if (fieldDepth == depth) {
+          o.append(refs.end());
+          fieldDepth = -1;
+        }
         if (skip == depth) skip = 0;
         depth--;
         continue;
@@ -143,7 +189,31 @@ class Legacy {
           while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
           int num = i == j ? 0 : Integer.parseInt(s.substring(j, i));
           if (i >= s.length() || s.charAt(i) != ' ') i--;
+          if (k.equals("bkmkstart")) {
+            int stop = s.indexOf('}', i + 1);
+            if (stop > i + 1 && stop - i < 1024)
+              o.append(refs.destination(Refs.key("legacy", s.substring(i + 1, stop).trim())));
+            skip = depth;
+            continue;
+          }
+          if (k.equals("fldinst")) {
+            int stop = s.indexOf('}', i + 1);
+            if (stop > i + 1 && stop - i <= 8192)
+              field =
+                  Refs.resolve(
+                      "legacy",
+                      Refs.field(
+                          s.substring(i + 1, stop).replace("\\\\", "\\").replace("\\\"", "\"")));
+            skip = depth;
+            continue;
+          }
           if (skip != 0) continue;
+          if (k.equals("fldrslt") && field != null) {
+            fieldDepth = depth;
+            o.append(refs.begin(field));
+            field = null;
+            continue;
+          }
           switch (k) {
             case "fonttbl":
             case "colortbl":

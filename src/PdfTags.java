@@ -273,12 +273,12 @@ final class PdfTags {
   static PdfTags index(byte[] bytes, int count) {
     try {
       String data = new String(bytes, ISO_8859_1);
-      if (!data.contains("/StructTreeRoot") && !data.contains("/ObjStm")) return null;
+      if (!data.contains("/StructTreeRoot")
+          && !data.contains("/ObjStm")
+          && !data.contains("/Annots")) return null;
       PdfTags tags = new PdfTags();
       tags.read(data);
-      return tags.pages.size() == count && (!tags.roles.isEmpty() || !tags.figures.isEmpty())
-          ? tags
-          : null;
+      return tags.pages.size() == count ? tags : null;
     } catch (Exception | StackOverflowError | OutOfMemoryError ex) {
       return null;
     }
@@ -326,8 +326,12 @@ final class PdfTags {
         Dict root = (Dict) obj;
         if (!root.name("Type").equals("/Catalog")) continue;
         Dict tree = dict(root.get("StructTreeRoot"));
-        if (tree == null) continue;
         pageTree(root.get("Pages"), 0);
+        Dict names = dict(root.get("Names"));
+        Dict named = dict(root.get("Dests"));
+        if (named != null) for (String key : named.keySet()) destinations.put(key, named.get(key));
+        if (names != null) readDestinations(names.get("Dests"), 0);
+        if (tree == null) return;
         roleMap = dict(tree.get("RoleMap"));
         walk(tree.get("K"), null, null, 0);
         for (List<Role> list : cells.values()) {
@@ -345,12 +349,120 @@ final class PdfTags {
       }
   }
 
+  final Map<String, Object> destinations = new HashMap<>();
+  final IdentityHashMap<Dict, Integer> pageNumbers = new IdentityHashMap<>();
+
+  void readDestinations(Object x, int depth) {
+    if (depth > 32 || --fuel < 0) return;
+    Dict d = dict(x);
+    if (d == null) return;
+    Object names = ref(d.get("Names"));
+    if (names instanceof List) {
+      List<?> pairs = (List<?>) names;
+      for (int i = 1; i < pairs.size() && --fuel > 0; i += 2)
+        destinations.put(str(ref(pairs.get(i - 1))), pairs.get(i));
+    }
+    Object kids = ref(d.get("Kids"));
+    if (kids instanceof List)
+      for (Object child : (List<?>) kids) {
+        if (fuel < 0) break;
+        readDestinations(child, depth + 1);
+      }
+  }
+
+  static float number(Object v) {
+    return v instanceof Integer ? (Integer) v : Float.parseFloat(String.valueOf(v));
+  }
+
+  int destinationPage(Object target) {
+    Object v = ref(target);
+    if (v instanceof String || v instanceof Lit)
+      v = ref(destinations.get(v instanceof String ? ((String) v).replaceFirst("^/", "") : str(v)));
+    if (v instanceof Dict) v = ref(((Dict) v).get("D"));
+    if (!(v instanceof List) || ((List<?>) v).isEmpty()) return -1;
+    Object first = ((List<?>) v).get(0);
+    if (first instanceof Integer) return (Integer) first;
+    Integer index = pageNumbers.get(dict(first));
+    return index == null ? -1 : index;
+  }
+
+  // Some devices omit direct /Dest and named destinations from getGotoLinks().
+  interface Hotspot {
+    void add(float x1, float y1, float x2, float y2, String target);
+  }
+
+  void annotations(int n, Hotspot sink) {
+    Dict page = pages.get(n);
+    Object entries = ref(page.get("Annots"));
+    if (!(entries instanceof List)) return;
+    Object media = null, crop = null, rotation = null;
+    Dict current = page;
+    for (int i = 0; i < 32 && current != null; i++) {
+      if (media == null) media = ref(current.get("MediaBox"));
+      if (crop == null) crop = ref(current.get("CropBox"));
+      if (rotation == null) rotation = ref(current.get("Rotate"));
+      current = dict(current.get("Parent"));
+    }
+    List<?> bounds = (List<?>) (crop == null ? media : crop);
+    if (bounds == null || bounds.size() < 4) return;
+    float left = number(bounds.get(0)),
+        bottom = number(bounds.get(1)),
+        right = number(bounds.get(2)),
+        top = number(bounds.get(3));
+    if (right <= left || top <= bottom) return;
+    int rotationAngle = (num(rotation) + 360) % 360, limit = 512;
+    for (Object entry : (List<?>) entries) {
+      if (--limit < 0) break;
+      try {
+        Dict a = dict(entry);
+        if (a == null || !a.name("Subtype").equals("/Link") || (num(a.get("F")) & 35) != 0)
+          continue;
+        Object dest = a.get("Dest");
+        Dict action = dict(a.get("A"));
+        String url = null;
+        if (action != null) {
+          if (action.name("S").equals("/GoTo")) dest = action.get("D");
+          else if (action.name("S").equals("/URI"))
+            url = Refs.external(str(ref(action.get("URI"))));
+          else continue;
+        }
+        if (url == null) {
+          int index = destinationPage(dest);
+          if (index < 0 || index >= pages.size()) continue;
+          url = "#page=" + index;
+        }
+        List<?> box = (List<?>) ref(a.get("Rect"));
+        float[] xy = new float[4];
+        for (int i = 0; i < 4; i += 2) {
+          float x = (number(box.get(i)) - left) / (right - left),
+              y = (top - number(box.get(i + 1))) / (top - bottom);
+          for (int j = 0; j < rotationAngle; j += 90) {
+            float temp = x;
+            x = 1 - y;
+            y = temp;
+          }
+          xy[i] = x;
+          xy[i + 1] = y;
+        }
+        sink.add(
+            Math.min(xy[0], xy[2]),
+            Math.min(xy[1], xy[3]),
+            Math.max(xy[0], xy[2]),
+            Math.max(xy[1], xy[3]),
+            url);
+      } catch (RuntimeException ignored) {
+      }
+    }
+  }
+
   void pageTree(Object x, int depth) {
     if (depth > 64 || --fuel < 0) throw new IllegalArgumentException();
     Dict d = dict(x);
     if (d == null) return;
-    if (d.name("Type").equals("/Page")) pages.add(d);
-    else if (ref(d.get("Kids")) instanceof List)
+    if (d.name("Type").equals("/Page")) {
+      pageNumbers.put(d, pages.size());
+      pages.add(d);
+    } else if (ref(d.get("Kids")) instanceof List)
       for (Object item : (List<?>) ref(d.get("Kids"))) pageTree(item, depth + 1);
   }
 
@@ -433,6 +545,7 @@ final class PdfTags {
   Page decode(int n, String text) throws Exception {
     Dict pg = pages.get(n);
     Map<Integer, Role> map = roles.get(pg);
+    if (map == null && !figures.containsKey(pg)) return null;
     if (map == null) map = Collections.emptyMap();
     ArrayList<Mark> marks = new ArrayList<>();
     Object streams = ref(pg.get("Contents"));

@@ -18,6 +18,7 @@ public class Check {
       throw new Error("Missing calculated or manual break");
     System.out.println("Sparse breaks: " + test.starts);
     for (File f : new File("samples").listFiles()) {
+      if (!f.isFile()) continue;
       String name = f.getName(), ext = name.substring(name.lastIndexOf('.') + 1);
       if (ext.equals("pdf")) continue;
       Book b = new Book();

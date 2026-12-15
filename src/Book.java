@@ -41,7 +41,8 @@ class Book {
   }
 
   static class Row {
-    final String text;
+    String text;
+    List<Refs.Link> links = Collections.emptyList();
     final boolean head;
     int page;
     boolean pageStart;
@@ -52,6 +53,38 @@ class Book {
       head = h;
       page = p;
     }
+  }
+
+  final Refs refs = new Refs();
+  final Map<String, Integer> anchors = new HashMap<>();
+  final Map<String, Integer> originalAnchors = new HashMap<>();
+
+  void anchor(String key) {
+    if (originalAnchors.size() < 100000) originalAnchors.putIfAbsent(key, rows.size());
+  }
+
+  void readLinks(Row row) {
+    Rich.Block block = row.block;
+    ArrayList<Refs.Link> links = new ArrayList<>();
+    if (block != null) links.addAll(block.links);
+    if (row.text.contains(refs.prefix)) {
+      if (block != null && block.cells != null) {
+        StringBuilder line = new StringBuilder();
+        for (Rich.Cell c : block.cells) {
+          String raw = row.text.substring(c.at, c.at + c.len);
+          if (line.length() > 0) line.append('\t');
+          c.at = line.length();
+          List<Refs.Link> parts = new ArrayList<>();
+          String visible = refs.decode(raw, parts);
+          c.len = visible.length();
+          for (Refs.Link l : parts) Refs.put(links, c.at + l.start, c.at + l.end, l.target);
+          line.append(visible);
+        }
+        row.text = line.toString();
+      } else row.text = refs.decode(row.text, links);
+    }
+    if (row.text.indexOf('.') >= 0 || row.text.indexOf(':') >= 0) Refs.detect(row.text, links);
+    if (!links.isEmpty()) row.links = links;
   }
 
   ArrayList<Row> rows = new ArrayList<>();
@@ -82,8 +115,11 @@ class Book {
 
   // Keep regular tables under one accessibility parent. Bound very large grids.
   void prepare() {
+    for (Row row : rows) readLinks(row);
+    int[] newIndex = new int[rows.size() + 1];
     ArrayList<Row> result = new ArrayList<>(rows.size());
     for (int i = 0; i < rows.size(); ) {
+      newIndex[i] = result.size();
       Row first = rows.get(i++);
       Rich.Block b = first.block;
       if (b == null || b.grid == null) {
@@ -114,6 +150,15 @@ class Book {
             }
             chunk.block = block;
           }
+          if (!first.links.isEmpty()) {
+            chunk.links = new ArrayList<>();
+            for (Refs.Link link : first.links)
+              Refs.put(
+                  chunk.links,
+                  Math.max(0, link.start - offset),
+                  Math.min(end, link.end) - offset,
+                  link.target);
+          }
           result.add(chunk);
           offset = end;
         }
@@ -122,6 +167,7 @@ class Book {
       StringBuilder buf = new StringBuilder(first.text);
       List<Rich.Block> group = new ArrayList<>();
       group.add(b);
+      List<Refs.Link> combined = new ArrayList<>(first.links);
       int cells = b.cells.size();
       while (i < rows.size()) {
         Row r = rows.get(i);
@@ -131,9 +177,12 @@ class Book {
             || part.grid != b.grid
             || cells + part.cells.size() > 300
             || buf.length() + r.text.length() > 6000) break;
+        newIndex[i] = result.size();
         i++;
         buf.append('\n');
         int base = buf.length();
+        for (Refs.Link link : r.links)
+          Refs.put(combined, base + link.start, base + link.end, link.target);
         for (Rich.Cell c : part.cells) c.at += base;
         for (Rich.Run run : part.runs) {
           run.a += base;
@@ -146,9 +195,12 @@ class Book {
       b.tableRows = group;
       Row merged = new Row(buf.toString(), false, 0);
       merged.block = b;
+      merged.links = combined;
       merged.pageStart = first.pageStart;
       result.add(merged);
     }
+    for (Map.Entry<String, Integer> a : originalAnchors.entrySet())
+      if (a.getValue() < rows.size()) anchors.put(a.getKey(), newIndex[a.getValue()]);
     rows = result;
     paginate();
   }
@@ -164,7 +216,7 @@ class Book {
     starts.subList(p, starts.size()).clear();
     size = s;
     total = t;
-    if (kind.equals("html")) plain(html(decode(bytes)), false);
+    if (kind.equals("html")) plain(html(refs.anchors(decode(bytes), entry)), false);
     else xml(bytes, kind);
   }
 
@@ -173,6 +225,7 @@ class Book {
     StringBuilder cells = new StringBuilder();
     boolean page = false;
     for (String l : input.replace("\f", "\n\f\n").split("[\r\n]")) {
+      l = refs.indexBookmarks(l, this);
       if (l.equals("\f")) {
         page = true;
         continue;
@@ -227,9 +280,10 @@ class Book {
     t = t.trim();
     if (t.isEmpty()) return;
     if ((total += t.length()) > 8000000) throw big();
+    boolean marked = t.contains(refs.prefix);
     for (int i = 0; i < t.length(); ) {
       if (rows.size() > 120000) throw big();
-      int j = Math.min(i + 1300, t.length());
+      int j = marked ? t.length() : Math.min(i + 1300, t.length());
       if (j < t.length()) {
         int k = t.lastIndexOf(' ', j);
         if (k > i + 800) j = k + 1;
@@ -246,10 +300,12 @@ class Book {
   }
 
   void plain(String s, boolean md) throws IOException {
+    if (md) s = refs.markdown(s);
     BufferedReader r = new BufferedReader(new StringReader(s));
     String l;
     Rich.Grid g = null;
     while ((l = r.readLine()) != null) {
+      l = refs.indexBookmarks(l, this);
       if (md && l.trim().startsWith("|") && l.trim().endsWith("|") && l.trim().length() > 2) {
         String line = l.trim();
         if (line.matches("[|\\s:-]+")) continue;
@@ -286,6 +342,15 @@ class Book {
       }
       g = null;
       boolean h = md && l.startsWith("#");
+      if (h) {
+        String slug =
+            l.replaceFirst("^#+\\s*", "")
+                .trim()
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{L}\\p{N} _-]", "")
+                .replace(' ', '-');
+        anchor(Refs.key("markdown", slug));
+      }
       add(h ? l.replaceFirst("^#{1,6}\\s*", "") : l, h);
     }
   }
@@ -425,7 +490,7 @@ class Book {
         rich(b, name, z, "epub");
       } catch (SAXException e) {
         if (rows.size() != prev) throw e;
-        plain(html(decode(b)), false);
+        plain(html(refs.anchors(decode(b), name)), false);
       }
     }
   }
@@ -469,8 +534,8 @@ class Book {
       try (InputStream in = new FileInputStream(file)) {
         b = read(in, LIMIT);
       }
-      if (magic == 0xd0cf11e0) oldWord(new Legacy(b).doc());
-      else if (magic == 0x7b5c7274) plain(Legacy.rtf(b), false);
+      if (magic == 0xd0cf11e0) oldWord(new Legacy(b).doc(refs));
+      else if (magic == 0x7b5c7274) plain(Legacy.rtf(b, refs), false);
       else if (ext.equals("fb2") || ext.equals("xml")) rich(b, "book.fb2", null, "fb2");
       else {
         String s = decode(b);
