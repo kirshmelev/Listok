@@ -1,13 +1,19 @@
-# Listok 2.0.1
+# Listok 2.1
 
 [![Android](https://github.com/kirshmelev/Listok/actions/workflows/build.yml/badge.svg)](https://github.com/kirshmelev/Listok/actions/workflows/build.yml)
 [MIT](LICENSE) · [Privacy](PRIVACY.md) · [Distribution](distribution/PUBLISH.md)
 
 [Русский](README.md)
 
-A small offline document viewer for Android 15 and later. Native Android views expose text, headings, links and supported table structures to screen readers. There is no network permission, account or telemetry.
+A small offline document viewer for Android 14 and later. Native Android views expose text, headings, links and supported table structures to screen readers. There is no network permission, account or telemetry.
 
 Open files from the system picker or another app. Use the page counter to jump to a page. Pinch or use the zoom buttons. In PDFs, Aa switches to reflowable text and PDF restores the original layout. Search works in both directions.
+
+## Text selection and TalkBack
+
+In text documents and PDF text mode, touch and hold text to select it with Android's handles within the current block. Adjacent paragraphs can be grouped for reading. Recognized headings remain separate Android accessibility elements that TalkBack can use for standard heading navigation.
+
+In the original PDF view, touch and hold a word on the page and drag the handles to adjust the range on that page. Copy, Android sharing, and installed apps that accept selected text are available. PDF text features on Android 14 require S Extension 13 or later; without it, the app still displays PDF pages. Image-only pages have no selectable text, and the app does not perform OCR.
 
 ## Navigation
 

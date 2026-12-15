@@ -40,7 +40,7 @@ def build(tmp, platform, bt, bundle):
         *sorted((tmp / "generated").rglob("*.java")))
     run("jar", "cf", tmp / "classes.jar", "-C", classes, ".")
     run("java", "-cp", bt / "lib/d8.jar", "com.android.tools.r8.D8", "--release",
-        "--min-api", "35", "--lib", android, "--output", tmp, tmp / "classes.jar")
+        "--min-api", "34", "--lib", android, "--output", tmp, tmp / "classes.jar")
     dex = (tmp / "classes.dex").read_bytes()
     if (tmp / "classes2.dex").exists():
         raise RuntimeError("Multidex not supported")

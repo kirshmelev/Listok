@@ -113,6 +113,61 @@ class Book {
     }
   }
 
+  // Preserve page numbers and anchor targets while giving Android real paragraph
+  // boundaries inside bounded text nodes. Headings, tables and pictures stay separate.
+  int groupParagraphs(int savedRow) {
+    ArrayList<Row> blocks = new ArrayList<>();
+    Set<Integer> targets = new HashSet<>(anchors.values());
+    int[] map = new int[rows.size()];
+    for (int i = 0; i < rows.size(); ) {
+      Row first = rows.get(i);
+      int end = i + 1, length = first.text.length();
+      while (end < rows.size() && end - i < 12 && !targets.contains(end)) {
+        Row next = rows.get(end);
+        if (next.page != first.page
+            || next.pageStart
+            || !paragraph(first)
+            || !paragraph(next)
+            || length + 2 + next.text.length() > 1250) break;
+        length += 2 + next.text.length();
+        end++;
+      }
+      Arrays.fill(map, i, end, blocks.size());
+      if (end == i + 1) blocks.add(first);
+      else {
+        StringBuilder text = new StringBuilder(length);
+        Row merged = new Row("", false, first.page);
+        merged.pageStart = first.pageStart;
+        merged.block = new Rich.Block();
+        merged.links = new ArrayList<>();
+        for (int k = i; k < end; k++) {
+          Row item = rows.get(k);
+          if (k > i) text.append("\n\n");
+          int start = text.length();
+          text.append(item.text);
+          for (Refs.Link link : item.links)
+            merged.links.add(new Refs.Link(start + link.start, start + link.end, link.target));
+          if (item.block != null)
+            for (Rich.Run run : item.block.runs)
+              merged.block.runs.add(new Rich.Run(start + run.a, start + run.b, run.s));
+        }
+        merged.text = text.toString();
+        blocks.add(merged);
+      }
+      i = end;
+    }
+    starts.replaceAll(row -> map[row]);
+    anchors.replaceAll((key, row) -> map[row]);
+    rows = blocks;
+    return savedRow >= 0 && savedRow < map.length ? map[savedRow] : 0;
+  }
+
+  static boolean paragraph(Row row) {
+    Rich.Block b = row.block;
+    return !row.head
+        && (b == null || b.grid == null && b.image == null && b.align == 0 && b.indent == 0);
+  }
+
   // Keep regular tables under one accessibility parent. Bound very large grids.
   void prepare() {
     for (Row row : rows) readLinks(row);

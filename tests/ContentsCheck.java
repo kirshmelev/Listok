@@ -31,7 +31,31 @@ public class ContentsCheck {
     }
   }
 
+  static void groupedParagraphs() {
+    Book b = new Book();
+    b.rows.add(new Book.Row("First paragraph", false, 0));
+    Book.Row second = new Book.Row("Second paragraph", false, 0);
+    second.links = java.util.List.of(new Refs.Link(0, 6, "https://example.test/"));
+    b.rows.add(second);
+    b.rows.add(new Book.Row("Heading", true, 0));
+    b.rows.add(new Book.Row("Anchored paragraph", false, 0));
+    Book.Row nextPage = new Book.Row("Next page", false, 1);
+    nextPage.pageStart = true;
+    b.rows.add(nextPage);
+    b.starts.addAll(java.util.List.of(0, 4));
+    b.anchors.put("anchor", 3);
+    if (b.groupParagraphs(1) != 0
+        || b.rows.size() != 4
+        || !b.rows.get(0).text.equals("First paragraph\n\nSecond paragraph")
+        || b.rows.get(0).links.get(0).start != 17
+        || !b.rows.get(1).head
+        || !b.starts.equals(java.util.List.of(0, 3))
+        || b.anchors.get("anchor") != 2)
+      throw new AssertionError("Reader grouping must preserve links, headings, anchors, and pages");
+  }
+
   public static void main(String[] args) throws Exception {
+    groupedParagraphs();
     for (String ext : List.of("doc", "rtf", "html", "xhtml", "odt", "fb2"))
       sample("contents/Title." + ext, "Start");
     sample("North.fb2", "Глава 1. Маяк", "Глава 2. Утро");

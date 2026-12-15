@@ -3,7 +3,8 @@ Open a PDF from a message, check a table in a Word document or pick up a book wh
 • Read PDF, DOC, DOCX, FB2, zipped FB2, EPUB, ODT, RTF, TXT, HTML, XHTML and Markdown.
 • Pinch to zoom or use the zoom buttons. Switch from the original PDF to adjustable text with Aa.
 • Search in both directions. Jump to a page or use the table of contents when headings or PDF bookmarks are available.
-• Navigate text with TalkBack. Supported headings, links, images and tables expose accessibility information.
+• Adjacent paragraphs can be grouped for reading. Recognized headings, links, images and supported tables expose Android accessibility information for TalkBack.
+• Select text in the current text block, or within a single original PDF page that has a text layer.
 • Choose light, dark or AMOLED, follow the system theme or set your own reading colors.
 • Reopen recent documents at their saved position and share the original file.
 
@@ -11,4 +12,4 @@ Document processing runs on your device. No account, ads, analytics or internet 
 
 Word documents and ebooks adapt to the screen. Page numbers and layout may differ from the original. Accessibility depends on the structure of the source file. Image-only scans need separate text recognition.
 
-Requires Android 15 or later. Available in English and Russian.
+Requires Android 14 or later. On Android 14, PDF text mode, search and selection require S Extension 13 or later. Without the extension, PDF pages can still be viewed. Available in English and Russian.

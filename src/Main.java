@@ -177,7 +177,7 @@ public class Main extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "2.0.1";
+      return "2.1";
     }
   }
 
@@ -226,24 +226,40 @@ public class Main extends Activity {
 
   void about() {
     LinearLayout body = box(true);
-    pad(body, 22, 8);
+    pad(body, 22, 12);
     body.addView(label(getString(R.string.about_text), 16, ink, false), M, W);
-    body.addView(
-        button(
-            getString(R.string.privacy),
-            () -> msg(getString(R.string.privacy), getString(R.string.privacy_text))),
-        M,
-        W);
-    body.addView(
-        button(getString(R.string.author), () -> openExternal("https://kirshmelev.ru/")), M, W);
+    aboutAction(
+        body,
+        R.string.privacy,
+        () -> msg(getString(R.string.privacy), getString(R.string.privacy_text)));
+    aboutAction(body, R.string.author, () -> openExternal("https://kirshmelev.ru/"));
+    aboutAction(body, R.string.feedback, () -> feedback());
     ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
     scroll.addView(body);
     new AlertDialog.Builder(this)
         .setTitle(getString(R.string.about_title) + versionName())
         .setView(scroll)
-        .setNeutralButton(getString(R.string.feedback), (a, b) -> feedback())
         .setPositiveButton(getString(R.string.close), null)
         .show();
+  }
+
+  void aboutAction(LinearLayout body, int title, Runnable run) {
+    TextView control = label(getString(title), 14, onAccent, true);
+    action(control, accent, 20, run);
+    control.setOnFocusChangeListener(
+        (v, focused) -> {
+          GradientDrawable stroke = round(Color.TRANSPARENT, 20);
+          stroke.setStroke(dp(2), ink);
+          v.setForeground(focused ? stroke : null);
+        });
+    control.setGravity(Gravity.CENTER);
+    control.setMinHeight(dp(48));
+    pad(control, 16, 8);
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(W, W);
+    params.topMargin = dp(8);
+    params.gravity = Gravity.START;
+    body.addView(control, params);
   }
 
   void feedback() {
@@ -324,14 +340,14 @@ public class Main extends Activity {
     String name, mime, ext;
     long bytes = -1, modified;
     int pages;
-    PdfRenderer pdf;
+    PdfEngine pdf;
     float[] ratios;
     PdfTags tags;
     List<PdfTags.Entry> contents;
     final android.util.LruCache<Integer, Semantic> structures = new android.util.LruCache<>(64);
     int row, offset, preferred = -1;
     float zoom = 1, otherZoom = 1;
-    boolean simple;
+    boolean simple, groupedPosition;
 
     boolean paper() {
       return pdf != null && !simple;
@@ -356,12 +372,12 @@ public class Main extends Activity {
     String extract(int n) throws Exception {
       String s = text.get(n);
       if (s != null) return s;
-      try (PdfRenderer.Page pg = pdf.openPage(n)) {
+      try (PdfEngine.Page pg = pdf.openPage(n)) {
         return extract(pg);
       }
     }
 
-    String extract(PdfRenderer.Page pg) {
+    String extract(PdfEngine.Page pg) {
       StringBuilder b = new StringBuilder();
       for (PdfPageTextContent t : pg.getTextContents()) {
         if (b.length() > 250000) break;
@@ -428,6 +444,7 @@ public class Main extends Activity {
               .put("bytes", d.bytes)
               .put("temporary", !d.remember)
               .put("row", r)
+              .put("grouped", true)
               .put("top", top)
               .put("zoom", d.zoom)
               .put("otherZoom", d.otherZoom)
@@ -799,14 +816,19 @@ public class Main extends Activity {
           && value.subSequence(end, value.length()).toString().trim().isEmpty()) only = url;
     }
     view.setOnClickListener(null);
+    view.setTextIsSelectable(!overlay);
     view.setMovementMethod(
-        !overlay && count > 0 && only == null
-            ? android.text.method.LinkMovementMethod.getInstance()
-            : null);
+        overlay
+            ? null
+            : count > 0 && only == null
+                ? android.text.method.LinkMovementMethod.getInstance()
+                : android.text.method.ArrowKeyMovementMethod.getInstance());
     view.setText(styled, TextView.BufferType.SPANNABLE);
-    view.setFocusable(false);
-    view.setClickable(false);
-    view.setLongClickable(false);
+    if (overlay) {
+      view.setFocusable(false);
+      view.setClickable(false);
+      view.setLongClickable(false);
+    }
     if (only != null) {
       InlineLink action = only;
       view.setOnClickListener(v -> action.onClick(v));
@@ -1094,6 +1116,7 @@ public class Main extends Activity {
       JSONObject j = h.optJSONObject(i);
       if (j.optString("uri").equals(u.toString())) {
         d.row = j.optInt("row");
+        d.groupedPosition = j.optBoolean("grouped");
         d.offset = j.optInt("top");
         d.zoom = (float) j.optDouble("zoom", 1);
         d.otherZoom = (float) j.optDouble("otherZoom", 1);
@@ -1103,6 +1126,7 @@ public class Main extends Activity {
     }
     if (saved != null) {
       d.row = saved.getInt("row");
+      d.groupedPosition = true;
       d.offset = saved.getInt("top");
       d.zoom = saved.getFloat("zoom", 1);
       d.otherZoom = saved.getFloat("otherZoom", 1);
@@ -1163,6 +1187,8 @@ public class Main extends Activity {
               if (pdf) fd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
               else {
                 d.load(tmp, d.ext);
+                int restored = d.groupParagraphs(d.row);
+                if (!d.groupedPosition) d.row = restored;
                 d.pages = d.starts.size();
               }
             }
@@ -1197,17 +1223,23 @@ public class Main extends Activity {
               } catch (Exception | OutOfMemoryError ignored) {
               }
               try {
-                d.pdf = new PdfRenderer(fd);
+                d.pdf = new PdfEngine(fd);
               } catch (Exception e) {
                 if (fd != null) fd.close();
                 throw e;
+              }
+              if (!PdfEngine.supportsTextFeatures() && d.simple) {
+                d.simple = false;
+                float zoom = d.zoom;
+                d.zoom = d.otherZoom;
+                d.otherZoom = zoom;
               }
               d.pages = d.pdf.getPageCount();
               if (d.pages < 1 || d.pages > 100000) throw Book.bad();
               if (tagInput != null) d.tags = PdfTags.index(tagInput, d.pages);
               d.ratios = new float[d.pages];
               for (int n = 0; n < Math.min(d.pages, 6); n++)
-                try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
+                try (PdfEngine.Page pg = d.pdf.openPage(n)) {
                   if (n == 0) Arrays.fill(d.ratios, ratio(pg));
                   else d.ratios[n] = ratio(pg);
                 }
@@ -1260,7 +1292,7 @@ public class Main extends Activity {
         });
   }
 
-  float ratio(PdfRenderer.Page p) {
+  float ratio(PdfEngine.Page p) {
     return Math.max(1, p.getHeight()) / (float) Math.max(1, p.getWidth());
   }
 
@@ -1370,9 +1402,9 @@ public class Main extends Activity {
     caption = label(doc.name, 17, ink, true);
     caption.setSingleLine();
     caption.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    caption.setAccessibilityHeading(true);
+    caption.setAccessibilityHeading(false);
     flex(bar, caption);
-    if (doc.pdf != null) {
+    if (doc.pdf != null && PdfEngine.supportsTextFeatures()) {
       TextView mode =
           label(
               doc.simple
@@ -1392,7 +1424,8 @@ public class Main extends Activity {
       pad(mode, 6, 0);
       bar.addView(mode);
     }
-    icon(bar, "find", getString(R.string.search), this::searchBar);
+    if (doc.pdf == null || PdfEngine.supportsTextFeatures())
+      icon(bar, "find", getString(R.string.search), this::searchBar);
     icon(bar, "menu", getString(R.string.document_menu), this::menu);
   }
 
@@ -1412,8 +1445,12 @@ public class Main extends Activity {
   AlertDialog indexing;
 
   void openContents(Doc d) {
+    withContents(d, () -> showContents(d));
+  }
+
+  void withContents(Doc d, Runnable ready) {
     if (d.contents != null) {
-      showContents(d);
+      ready.run();
       return;
     }
     AlertDialog wait =
@@ -1432,7 +1469,7 @@ public class Main extends Activity {
           HashSet<String> seen = new HashSet<>();
           for (int page : d.tags.headingPages) {
             if (cancelled.get() || doc != d) return;
-            try (PdfRenderer.Page pg = d.pdf.openPage(page)) {
+            try (PdfEngine.Page pg = d.pdf.openPage(page)) {
               String text = d.extract(pg);
               for (PdfTags.Part part : inspect(d, pg, text).page.parts) {
                 if (!part.heading()) continue;
@@ -1455,9 +1492,18 @@ public class Main extends Activity {
                 wait.dismiss();
                 indexing = null;
                 d.contents = entries;
-                showContents(d);
+                list.post(
+                    () -> {
+                      if (doc == d) ready.run();
+                    });
               });
         });
+  }
+
+  void jumpEntry(PdfTags.Entry e) {
+    if (doc.paper()) list.pan = 0;
+    move(e.row, 0);
+    pendingHeading = e.offset;
   }
 
   void showContents(Doc d) {
@@ -1474,9 +1520,7 @@ public class Main extends Activity {
             (a, k) -> {
               if (doc != d) return;
               PdfTags.Entry e = d.contents.get(k);
-              if (d.paper()) list.pan = 0;
-              move(e.row, 0);
-              pendingHeading = e.offset;
+              jumpEntry(e);
             })
         .show();
   }
@@ -1844,23 +1888,39 @@ public class Main extends Activity {
       super.onInitializeAccessibilityNodeInfo(info);
       info.setClassName(getAccessibilityClassName());
       info.setCollectionInfo(null);
+      boolean up = canScrollVertically(-1), down = canScrollVertically(1);
+      info.setScrollable(up || down);
+      if (up) {
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP);
+      }
+      if (down) {
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN);
+      }
     }
 
     public void onInitializeAccessibilityEvent(AccessibilityEvent event) {
       super.onInitializeAccessibilityEvent(event);
       event.setClassName(getAccessibilityClassName());
-      event.setItemCount(-1);
-      event.setFromIndex(-1);
-      event.setToIndex(-1);
+      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+        event.setScrollable(true);
+        event.setItemCount(getCount());
+        event.setFromIndex(getFirstVisiblePosition());
+        event.setToIndex(getLastVisiblePosition());
+      }
     }
 
     float pan, desired;
     boolean pinch;
+    Sheet selectedSheet;
+    int selectionHandle = -1;
     ScaleGestureDetector sg;
     GestureDetector taps;
 
     ReaderList() {
       super(Main.this);
+      setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
       sg =
           new ScaleGestureDetector(
               Main.this,
@@ -1888,6 +1948,27 @@ public class Main extends Activity {
               new GestureDetector.SimpleOnGestureListener() {
                 public boolean onDown(MotionEvent e) {
                   return true;
+                }
+
+                public void onLongPress(MotionEvent e) {
+                  if (list != ReaderList.this
+                      || doc == null
+                      || !doc.paper()
+                      || pinch
+                      || !PdfEngine.supportsTextFeatures()) return;
+                  for (int i = 0; i < getChildCount(); i++) {
+                    if (!(getChildAt(i) instanceof Sheet)) continue;
+                    Sheet sh = (Sheet) getChildAt(i);
+                    float x = e.getX() - sh.getLeft(), y = e.getY() - sh.getTop();
+                    if (sh.done
+                        && y >= 0
+                        && y < sh.height
+                        && x >= sh.image.getTranslationX()
+                        && x < sh.image.getTranslationX() + sh.width) {
+                      sh.beginRange(x, y);
+                      return;
+                    }
+                  }
                 }
 
                 public boolean onSingleTapConfirmed(MotionEvent e) {
@@ -1925,6 +2006,23 @@ public class Main extends Activity {
 
     public boolean dispatchTouchEvent(MotionEvent e) {
       if (list != this || doc == null) return super.dispatchTouchEvent(e);
+      int kind = e.getActionMasked();
+      if (selectedSheet != null) {
+        Sheet sh = selectedSheet;
+        float x = e.getX() - sh.getLeft(), y = e.getY() - sh.getTop();
+        if (kind == MotionEvent.ACTION_DOWN && sh.range != null) {
+          selectionHandle = PdfSelection.handleHit(sh, sh.range, sh.pageMatrix(), x, y);
+          if (selectionHandle >= 0) return true;
+          sh.endRange();
+        } else if (selectionHandle >= 0) {
+          if (kind == MotionEvent.ACTION_MOVE || kind == MotionEvent.ACTION_UP)
+            sh.updateRange(x, y, selectionHandle == 0);
+          if (kind == MotionEvent.ACTION_UP
+              || kind == MotionEvent.ACTION_CANCEL
+              || kind == MotionEvent.ACTION_POINTER_DOWN) selectionHandle = -1;
+          return true;
+        }
+      }
       if (e.getActionMasked() == 0) {
         pinch = false;
         if (canScrollVertically(-1) || canScrollVertically(1)) doc.preferred = -1;
@@ -1944,7 +2042,31 @@ public class Main extends Activity {
     }
 
     public boolean performAccessibilityAction(int action, Bundle args) {
-      if (doc != null && (action == 4096 || action == 8192)) doc.preferred = -1;
+      int dir =
+          action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                  || action == android.R.id.accessibilityActionScrollDown
+              ? 1
+              : action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                      || action == android.R.id.accessibilityActionScrollUp
+                  ? -1
+                  : 0;
+      if (doc != null && list == this && dir != 0) {
+        if (!canScrollVertically(dir) || getChildCount() == 0) return false;
+        doc.preferred = -1;
+        int first = getFirstVisiblePosition(), y = getChildAt(0).getTop();
+        int step = Math.max(1, getHeight() - dp(48)) * dir;
+        scrollListBy(step);
+        if (getChildCount() == 0) return false;
+        int delta = first == getFirstVisiblePosition() ? y - getChildAt(0).getTop() : step;
+        if (delta == 0) return false;
+        // ListView suppresses scroll events when a tall child stays on screen.
+        AccessibilityEvent scroll =
+            AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+        onInitializeAccessibilityEvent(scroll);
+        scroll.setScrollDeltaY(delta);
+        sendAccessibilityEventUnchecked(scroll);
+        return true;
+      }
       return super.performAccessibilityAction(action, args);
     }
 
@@ -2043,7 +2165,7 @@ public class Main extends Activity {
     }
   }
 
-  static Semantic inspect(Doc d, PdfRenderer.Page pg, String text) {
+  static Semantic inspect(Doc d, PdfEngine.Page pg, String text) {
     int n = pg.getIndex();
     Semantic existing = d.structures.get(n);
     if (existing != null) return existing;
@@ -2179,7 +2301,32 @@ public class Main extends Activity {
       } else {
         int offset = p.start;
         while (offset < p.end && text.charAt(offset) <= 32) offset++;
-        pdfText(t, overlay ? part : paintText(part, n, offset, null, true), sem, offset, overlay);
+        if (!overlay && !header && !cell) {
+          SpannableStringBuilder block = new SpannableStringBuilder();
+          List<Refs.Link> links = new ArrayList<>();
+          int last = index;
+          for (int k = index; k < total; k++) {
+            PdfTags.Part q = sem.page.parts.get(k);
+            if (q.image() || q.heading() || q.role != null && q.role.table >= 0) break;
+            int a = q.start, b = q.end;
+            while (a < b && text.charAt(a) <= 32) a++;
+            while (b > a && text.charAt(b - 1) <= 32) b--;
+            if (a == b) continue;
+            if (k != index && block.length() + b - a > 1250) break;
+            if (block.length() > 0) block.append("\n\n");
+            int base = block.length();
+            block.append(paintText(text.substring(a, b), n, a, null, true));
+            for (Refs.Link l : sem.urls.links) {
+              int begin = Math.max(l.start, a), end = Math.min(l.end, b);
+              if (begin < end) links.add(new Refs.Link(base + begin - a, base + end - a, l.target));
+            }
+            if (hit == n && which >= a && which < b) active = true;
+            last = k;
+          }
+          index = last;
+          bindText(t, block, links, 0, false);
+        } else
+          pdfText(t, overlay ? part : paintText(part, n, offset, null, true), sem, offset, overlay);
       }
       if (active) t.setTag("match");
       t.setId(View.generateViewId());
@@ -2319,7 +2466,7 @@ public class Main extends Activity {
           () -> {
             if (doc != d) return;
             String result = "";
-            try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
+            try (PdfEngine.Page pg = d.pdf.openPage(n)) {
               result = d.extract(pg);
               inspect(d, pg, result);
             } catch (Exception | OutOfMemoryError ignored) {
@@ -2686,6 +2833,151 @@ public class Main extends Activity {
     float z;
     volatile int version;
     boolean done;
+    int pdfWidth = 1, pdfHeight = 1;
+    PdfSelection.Range range;
+    ActionMode rangeMenu;
+    int selectionVersion;
+    boolean rangeBusy;
+    Point queuedPoint;
+    boolean queuedStart;
+
+    Matrix pageMatrix() {
+      Matrix m = new Matrix();
+      m.setScale(width / (float) pdfWidth, height / (float) pdfHeight);
+      m.postTranslate(image.getTranslationX(), 0);
+      return m;
+    }
+
+    Point pdfPoint(float x, float y) {
+      return new Point(
+          Math.min(
+              pdfWidth - 1,
+              Math.max(0, Math.round((x - image.getTranslationX()) * pdfWidth / width))),
+          Math.min(pdfHeight - 1, Math.max(0, Math.round(y * pdfHeight / height))));
+    }
+
+    Rect rangeRect() {
+      RectF rect = new RectF();
+      if (range == null) return new Rect();
+      for (RectF bound : range.bounds) rect.union(bound);
+      pageMatrix().mapRect(rect);
+      Rect result = new Rect();
+      rect.roundOut(result);
+      return result;
+    }
+
+    void beginRange(float x, float y) {
+      if (list.selectedSheet != null) list.selectedSheet.endRange();
+      ReaderList host = list;
+      host.selectedSheet = this;
+      Doc d = doc;
+      Point point = pdfPoint(x, y);
+      int n = row, token = ++selectionVersion;
+      io.execute(
+          () -> {
+            PdfSelection.Range found = null;
+            if (doc == d && d.pdf != null) {
+              try (PdfEngine.Page pg = d.pdf.openPage(n)) {
+                found = PdfSelection.initial(pg, point);
+              } catch (Exception ignored) {
+              }
+            }
+            PdfSelection.Range result = found;
+            runOnUiThread(
+                () -> {
+                  if (doc != d
+                      || list != host
+                      || token != selectionVersion
+                      || host.selectedSheet != this
+                      || row != n
+                      || !isAttachedToWindow()) return;
+                  if (result == null) {
+                    endRange();
+                    return;
+                  }
+                  range = result;
+                  performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                  invalidate();
+                  rangeMenu =
+                      PdfSelection.menu(
+                          this,
+                          () -> range,
+                          this::rangeRect,
+                          this::clearRange,
+                          getString(R.string.share));
+                });
+          });
+    }
+
+    void updateRange(float x, float y, boolean start) {
+      if (range == null) return;
+      queuedPoint = pdfPoint(x, y - dp(7));
+      queuedStart = start;
+      readRange();
+    }
+
+    void readRange() {
+      if (rangeBusy || queuedPoint == null || range == null) return;
+      Point point = queuedPoint;
+      boolean start = queuedStart;
+      queuedPoint = null;
+      rangeBusy = true;
+      Doc d = doc;
+      int n = row, token = selectionVersion;
+      PdfSelection.Range before = range;
+      io.execute(
+          () -> {
+            PdfSelection.Range found = null;
+            if (d == doc && d.pdf != null) {
+              try (PdfEngine.Page pg = d.pdf.openPage(n)) {
+                found = PdfSelection.move(pg, before, start, point);
+              } catch (Exception ignored) {
+              }
+            }
+            PdfSelection.Range result = found;
+            runOnUiThread(
+                () -> {
+                  rangeBusy = false;
+                  if (token != selectionVersion || row != n || doc != d || range == null) return;
+                  if (result != null) {
+                    range = result;
+                    invalidate();
+                    if (rangeMenu != null) rangeMenu.invalidateContentRect();
+                  }
+                  readRange();
+                });
+          });
+    }
+
+    void endRange() {
+      ActionMode menu = rangeMenu;
+      clearRange();
+      if (menu != null) menu.finish();
+    }
+
+    void clearRange() {
+      rangeMenu = null;
+      range = null;
+      queuedPoint = null;
+      selectionVersion++;
+      if (list != null && list.selectedSheet == this) {
+        list.selectedSheet = null;
+        list.selectionHandle = -1;
+      }
+      invalidate();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+      super.dispatchDraw(canvas);
+      if (range != null) PdfSelection.draw(canvas, this, range, pageMatrix(), accent);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+      endRange();
+      super.onDetachedFromWindow();
+    }
 
     // Real PDF hit testing uses the annotation rectangles, never approximate text bounds.
     public boolean onInterceptTouchEvent(MotionEvent event) {
@@ -2748,6 +3040,7 @@ public class Main extends Activity {
         shift();
         return;
       }
+      endRange();
       int token = ++version;
       int old = row;
       row = n;
@@ -2777,8 +3070,9 @@ public class Main extends Activity {
       io.execute(
           () -> {
             if (doc != d || token != version || !d.paper()) return;
-            try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
+            try (PdfEngine.Page pg = d.pdf.openPage(n)) {
               float ratio = ratio(pg);
+              int pw = pg.getWidth(), ph = pg.getHeight();
               int high = pageHeight(wide, ratio);
               float k =
                   Math.min(
@@ -2787,7 +3081,7 @@ public class Main extends Activity {
               int bw = Math.max(1, (int) (wide * k)), bh = Math.max(1, (int) (high * k));
               Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
               bm.eraseColor(Color.WHITE);
-              pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+              pg.render(bm, null, null, PdfEngine.Page.RENDER_MODE_FOR_DISPLAY);
               String text;
               try {
                 text = d.extract(pg);
@@ -2825,6 +3119,8 @@ public class Main extends Activity {
                     d.ratios[n] = ratio;
                     if (height != high) resize(high);
                     image.setImageBitmap(bm);
+                    pdfWidth = pw;
+                    pdfHeight = ph;
                     done = true;
                     String value =
                         result.isEmpty()
