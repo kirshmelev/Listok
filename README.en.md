@@ -29,6 +29,8 @@ History keeps up to 256 references and reading positions on device. Optional all
 
 ## Build and test
 
+See the [source map and verification notes](ARCHITECTURE.md).
+
 On Windows set JAVA_HOME to JDK 21 and ANDROID_HOME to an Android SDK with platform 37.2 and Build Tools 37.0.0. Run `./build.ps1` from PowerShell. The unsigned APK appears in `build/Listok-unsigned.apk`. For a signed build pass `-Key` and `-PasswordFile` with paths outside the checkout. Never commit signing files.
 
 See [test commands](README.md#проверки) for the synthetic document suite. It uses Java 21 and Python 3 with Pillow. The optional accessibility probe runs separately on an emulator.

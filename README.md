@@ -51,6 +51,8 @@
 
 ## Сборка для Windows
 
+См. [структуру кода и сценарии проверки](ARCHITECTURE.md).
+
 Нужны JDK 21, Android SDK Platform 37.2 и Build Tools 37.0.0. Укажите JAVA_HOME и ANDROID_HOME и из корня проекта запустите в PowerShell
 
 ```powershell

@@ -1,0 +1,14 @@
+# Listok Android source map
+
+- `Main`: Android lifecycle, permission prompts, reader controls, search, navigation and gesture coordination.
+- `HomeScreen`: recent documents and home actions. `ReadingHistory` owns the existing preference format, file permissions, position restore and stale-entry checks.
+- `DocumentLoader`: opens a selected URI, reads metadata and initializes the format parser or PDF renderer on the reader's serial I/O executor. `SharedFiles` is the read-only fallback for previously opened files from shared storage.
+- `ReaderDocument`: document state and in-memory reader caches. `ReaderPages`: the list adapter and recyclable views for text, figures, tables and PDF pages.
+- `PdfPageStructure`, `PdfPageViews`, `DocumentAccessibility`: PDF accessibility structure and native view metadata. `PdfSelection` handles native PDF text selection.
+- `Book`, `Legacy`, `Rich`, `PdfTags` and `Refs`: parsing and document metadata, kept independent of Android UI.
+
+## Threading and tests
+
+The Activity owns view changes and history writes on the main thread. The serial reader executor opens, renders and closes PDF pages and handles selection/search work; do not introduce a second concurrent path into a renderer. History availability probes use a separate worker; stale probe results are discarded if navigation changes.
+
+For the reproducible parser, link, and contents checks, see the **Test document parsing, navigation and links** step in `.github/workflows/build.yml`. On Android, also exercise a persisted system-picker file and a temporary external URI before and after the shared-storage permission is revoked. For rendering changes, check both PDF modes, text selection and accessibility tree headings/tables on real fixtures.
