@@ -54,6 +54,7 @@ final class PdfPageViews {
       t.setImportantForAccessibility(1);
       t.setAccessibilityHeading(header);
       if (header) t.setTag(R.string.contents, p.start);
+      List<DocumentSelection.Piece> selection = new ArrayList<>();
       if (image) {
         t.setContentDescription(part);
         if (!overlay) t.setText(part);
@@ -83,6 +84,7 @@ final class PdfPageViews {
             if (block.length() > 0) block.append("\n\n");
             int base = block.length();
             block.append(reader.paintText(text.substring(a, b), n, a, null, true));
+            selection.add(new DocumentSelection.Piece(base, a, b - a));
             for (Refs.Link l : sem.urls.links) {
               int begin = Math.max(l.start, a), end = Math.min(l.end, b);
               if (begin < end) links.add(new Refs.Link(base + begin - a, base + end - a, l.target));
@@ -92,8 +94,11 @@ final class PdfPageViews {
           }
           index = last;
           reader.bindText(t, block, links, 0, false);
-        } else
+        } else {
           reader.pdfText(t, overlay ? part : reader.paintText(part, n, offset, null, true), sem, offset, overlay);
+          if (!overlay && !part.isEmpty())
+            selection.add(new DocumentSelection.Piece(0, offset, part.length()));
+        }
       }
       if (active) t.setTag("match");
       t.setId(View.generateViewId());
@@ -131,6 +136,7 @@ final class PdfPageViews {
           dest = tr;
         }
       }
+      if (!overlay) reader.documentSelection.bind(t, n, selection);
       if (overlay) {
         RectF rect = sem.bounds.get(index);
         boolean exact = rect != null && !rect.isEmpty();

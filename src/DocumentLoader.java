@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.text.TextUtils;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -78,11 +79,17 @@ final class DocumentLoader {
       }
       boolean pdf = d.ext.equals("pdf") || "application/pdf".equals(d.mime);
       if (!current.getAsBoolean()) return false;
-      AssetFileDescriptor asset = SharedFiles.open(context, u, d.sharedPath);
+      AssetFileDescriptor asset;
+      try {
+        asset = SharedFiles.open(context, u, d.sharedPath);
+      } catch (FileNotFoundException | SecurityException unavailable) {
+        throw new SourceUnavailable(unavailable);
+      }
       fd = asset.getParcelFileDescriptor();
       long sourceSize = fd.getStatSize();
       boolean wholeFile = asset.getStartOffset() == 0
           && (asset.getDeclaredLength() < 0 || asset.getDeclaredLength() == sourceSize);
+      if (wholeFile && sourceSize >= 0) d.bytes = sourceSize;
       String path = wholeFile ? SharedFiles.fromDescriptor(context, fd) : null;
       if (path != null) d.sharedPath = path;
       if (!pdf || sourceSize < 0 || !wholeFile) {
@@ -187,6 +194,12 @@ final class DocumentLoader {
       }
       if (!loaded) d.release();
       if (tmp != null) tmp.delete();
+    }
+  }
+
+  static final class SourceUnavailable extends IOException {
+    SourceUnavailable(Exception cause) {
+      super(cause);
     }
   }
 

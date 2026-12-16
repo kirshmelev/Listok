@@ -94,6 +94,7 @@ final class ReaderPages extends BaseAdapter {
         reader.dp(9));
     t.setTextColor(reader.readingInk);
     reader.bindText(t, reader.paintText(r.text, i, 0, b, d.simple), r.links, 0, false);
+    reader.documentSelection.bind(t, i, 0, r.text.length());
     reader.bringMatch(t, i, 0);
     return box;
   }
@@ -177,6 +178,7 @@ final class ReaderPages extends BaseAdapter {
             sem,
             0,
             false);
+        reader.documentSelection.bind(t, n, 0, s.length());
         addView(t, M, W);
         reader.bringMatch(t, n, 0);
       }
@@ -359,6 +361,7 @@ final class ReaderPages extends BaseAdapter {
                           .build());
                 }
               });
+          reader.documentSelection.bind(t, row, c.at, value.length());
           if (c.image != null) {
             Picture pic = new Picture();
             pic.bind(d, c.image, c.alt, cellWidth);

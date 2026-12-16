@@ -26,14 +26,26 @@ final class ReadingHistory {
   private final ExecutorService checks = Executors.newSingleThreadExecutor();
   // UI owns writes; the worker exits when its snapshot has been invalidated.
   private volatile int generation;
+  private Runnable scheduledCheck;
 
   ReadingHistory(Context context, SharedPreferences prefs) {
     this.context = context;
     this.prefs = prefs;
+    JSONArray history = entries();
+    boolean updated = false;
+    for (int i = 0; i < history.length(); i++) {
+      JSONObject row = history.optJSONObject(i);
+      if (row != null && row.remove("bytes") != null) updated = true;
+    }
+    if (updated) save(history);
   }
 
   void invalidate() {
     generation++;
+    if (scheduledCheck != null) {
+      ui.removeCallbacks(scheduledCheck);
+      scheduledCheck = null;
+    }
   }
 
   void close() {
@@ -42,6 +54,7 @@ final class ReadingHistory {
   }
 
   void clear() {
+    invalidate();
     JSONArray h = entries();
     for (int k = 0; k < h.length(); k++) release(h.optJSONObject(k).optString("uri"));
     save(new JSONArray());
@@ -67,6 +80,7 @@ final class ReadingHistory {
   }
 
   void remove(String s) {
+    invalidate();
     JSONArray a = entries();
     for (int i = a.length() - 1; i >= 0; i--)
       if (a.optJSONObject(i).optString("uri").equals(s)) a.remove(i);
@@ -75,6 +89,7 @@ final class ReadingHistory {
   }
 
   void remember(ReaderDocument d, int row, int top, int page) {
+    invalidate();
     try {
       JSONObject j =
           new JSONObject()
@@ -82,7 +97,6 @@ final class ReadingHistory {
               .put("name", d.name)
               .put("type", d.ext)
               .put("mime", d.mime)
-              .put("bytes", d.bytes)
               .put("temporary", !d.remember)
               .put("sharedPath", d.sharedPath)
               .put("row", row)
@@ -107,6 +121,29 @@ final class ReadingHistory {
     }
   }
 
+  String knownSharedPath(Uri uri) {
+    JSONArray h = entries();
+    for (int i = 0; i < h.length(); i++) {
+      JSONObject j = h.optJSONObject(i);
+      if (j != null && uri.toString().equals(j.optString("uri")))
+        return j.optString("sharedPath", null);
+    }
+    return null;
+  }
+
+  void confirmedReadable(Uri uri) {
+    invalidate();
+    JSONArray h = entries();
+    for (int i = 0; i < h.length(); i++) {
+      JSONObject j = h.optJSONObject(i);
+      if (j != null && uri.toString().equals(j.optString("uri")) && j.has("missingSince")) {
+        j.remove("missingSince");
+        save(h);
+        return;
+      }
+    }
+  }
+
   void restore(ReaderDocument d, Bundle saved, boolean fromHistory) {
     JSONArray h = entries();
     for (int i = 0; i < h.length(); i++) {
@@ -117,7 +154,6 @@ final class ReadingHistory {
           d.name = j.optString("name", null);
           d.mime = j.optString("mime", null);
           d.ext = j.optString("type", null);
-          d.bytes = j.optLong("bytes", -1);
         }
         d.row = j.optInt("row");
         d.groupedPosition = j.optBoolean("grouped");
@@ -139,7 +175,17 @@ final class ReadingHistory {
   }
 
   void checkAvailability(Runnable onChanged) {
-    int token = ++generation;
+    invalidate();
+    int token = generation;
+    // A quick return from the reader should not open every URI in history on each cycle.
+    scheduledCheck = () -> {
+      scheduledCheck = null;
+      if (token == generation) checkAvailability(token, onChanged);
+    };
+    ui.postDelayed(scheduledCheck, 500);
+  }
+
+  private void checkAvailability(int token, Runnable onChanged) {
     JSONArray h = entries();
     if (h.length() == 0) return;
     checks.execute(
@@ -161,15 +207,29 @@ final class ReadingHistory {
                 try (AssetFileDescriptor fd = context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
                   if (fd == null) throw new FileNotFoundException();
                 }
+              if (j.has("missingSince")) {
+                j.remove("missingSince");
+                changed = true;
+              }
               boolean temporary = !direct && !grants.contains(uri);
               if (temporary != j.optBoolean("temporary")) {
                 j.put("temporary", temporary);
                 changed = true;
               }
-            } catch (FileNotFoundException | SecurityException ex) {
-              gone.add(s);
-              h.remove(k);
-              changed = true;
+            } catch (FileNotFoundException | SecurityException absent) {
+              long now = System.currentTimeMillis(), since = j.optLong("missingSince", 0);
+              if (HistoryAbsence.expired(since, now)) {
+                gone.add(s);
+                h.remove(k);
+                changed = true;
+              } else {
+                long first = HistoryAbsence.first(since, now);
+                if (first != since) try {
+                  j.put("missingSince", first);
+                  changed = true;
+                } catch (Exception ignored) {
+                }
+              }
             } catch (Exception ignored) {
             }
           }

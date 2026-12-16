@@ -142,9 +142,7 @@ final class HomeScreen {
               + reader.getString(R.string.page_short)
               + j.optInt("page")
               + reader.getString(R.string.of)
-              + j.optInt("pages")
-              + "   "
-              + reader.bytes(j.optLong("reader.bytes"));
+              + j.optInt("pages");
       TextView desc = reader.label(detail, 14, reader.muted, false);
       desc.setPadding(0, reader.dp(4), 0, 0);
       info.addView(desc);

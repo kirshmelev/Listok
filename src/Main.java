@@ -29,6 +29,7 @@ public class Main extends Activity {
   boolean storageIntro, storageSettingsPending;
   final DocumentWork io = new DocumentWork();
   final PdfPageViews pdfPageViews = new PdfPageViews(this);
+  final DocumentSelection documentSelection = new DocumentSelection(this);
   ReadingHistory readingHistory;
   DocumentLoader documents;
   SharedPreferences prefs;
@@ -182,7 +183,7 @@ public class Main extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "2.3";
+      return "2.4";
     }
   }
 
@@ -348,6 +349,7 @@ public class Main extends Activity {
   }
 
   void clear() {
+    documentSelection.stop();
     if (indexing != null) {
       indexing.dismiss();
       indexing = null;
@@ -809,6 +811,10 @@ public class Main extends Activity {
   }
 
   void back() {
+    if (documentSelection.isActive()) {
+      documentSelection.stop();
+      return;
+    }
     checkReturn();
     if (searching) normalBar();
     else if (list != null && returnPoint != null) {
@@ -888,19 +894,31 @@ public class Main extends Activity {
     loading.addView(button(getString(R.string.cancel), this::home));
     fill(root, loading);
     readingHistory.restore(d, saved, fromHistory);
+    boolean explicitHistoryOpen = fromHistory && saved == null;
+    String previousSharedPath = fromHistory ? null : readingHistory.knownSharedPath(u);
     io.execute(
         d.work,
         () -> {
           try {
-            if (documents.load(d, flags, () -> doc == d))
+            if (documents.load(d, flags, () -> doc == d)) {
+              if (d.sharedPath == null && SharedFiles.readable(this, previousSharedPath)) {
+                d.sharedPath = previousSharedPath;
+                d.remember = true;
+              }
               runOnUiThread(() -> {
-                if (token == rev) showDoc(d);
+                if (token == rev) {
+                  readingHistory.confirmedReadable(u);
+                  showDoc(d);
+                }
               });
+            }
           } catch (Exception | OutOfMemoryError ex) {
+            boolean unavailable = ex instanceof DocumentLoader.SourceUnavailable;
+            Throwable cause = unavailable ? ex.getCause() : ex;
             String reason =
-                ex instanceof SecurityException
+                cause instanceof SecurityException
                     ? getString(R.string.need_access)
-                    : ex instanceof FileNotFoundException
+                    : cause instanceof FileNotFoundException
                         ? getString(R.string.unavailable)
                         : ex instanceof IOException && knownError(ex) != null
                             ? knownError(ex)
@@ -908,8 +926,9 @@ public class Main extends Activity {
             runOnUiThread(
                 () -> {
                   if (token == rev) {
+                    if (explicitHistoryOpen && unavailable) readingHistory.remove(u.toString());
                     home();
-                    issue(d, getString(R.string.opening), ex);
+                    issue(d, getString(R.string.opening), cause);
                     msg(getString(R.string.failed), reason);
                   }
                 });
@@ -1623,8 +1642,15 @@ public class Main extends Activity {
               });
     }
 
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+      super.dispatchDraw(canvas);
+      if (list == this) documentSelection.draw(canvas);
+    }
+
     public boolean dispatchTouchEvent(MotionEvent e) {
       if (list != this || doc == null) return super.dispatchTouchEvent(e);
+      if (!doc.paper() && documentSelection.touch(e)) return true;
       int kind = e.getActionMasked();
       if (selectedSheet != null) {
         Sheet sh = selectedSheet;
@@ -1702,7 +1728,13 @@ public class Main extends Activity {
     }
   }
 
+  @Override
+  public boolean dispatchKeyEvent(KeyEvent event) {
+    return documentSelection.keyboard(event) || super.dispatchKeyEvent(event);
+  }
+
   void toggleMode() {
+    documentSelection.stop();
     ReaderDocument d = doc;
     int first = position(), n = current(), r = d.pdf != null ? n : first;
     if (d.pdf == null && d.page(r) != n) r = d.first(n);

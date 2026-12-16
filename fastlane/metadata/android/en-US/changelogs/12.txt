@@ -1,0 +1,1 @@
+Select text across paragraphs and pages, or select the whole document in reading mode. Headings and tables remain available to TalkBack. A failed background check no longer removes a document from history immediately. Closing a document cancels obsolete work and releases reader resources. File size appears only in document properties.

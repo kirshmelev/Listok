@@ -1,36 +1,24 @@
-# Listok 2.3
+# Listok
 
-[![Android](https://github.com/kirshmelev/Listok/actions/workflows/build.yml/badge.svg)](https://github.com/kirshmelev/Listok/actions/workflows/build.yml)
-[MIT](LICENSE) · [Privacy](PRIVACY.md) · [Distribution](distribution/PUBLISH.md)
+[Русский](README.md) · [Download APK](https://github.com/kirshmelev/Listok/releases/latest/download/Listok.apk) · [Changelog](CHANGELOG.md) · [Privacy](PRIVACY.md)
 
-[Русский](README.md)
+Listok is a document viewer for Android 15 and later. It works offline, with no account, ads, or analytics.
 
-A small offline document viewer for Android 15 and later. Native Android views expose text, headings, links and supported table structures to screen readers. There is no network permission, account or telemetry.
+It supports PDF, DOC/DOCX, EPUB, FB2 and FB2.ZIP, ODT, RTF, TXT, HTML/XHTML, and Markdown. Formats without a fixed layout may look different from the original.
 
-Open files from the system picker or another app. Use the page counter to jump to a page. Pinch or use the zoom buttons. In PDFs, Aa switches to reflowable text and PDF restores the original layout. Search works in both directions.
+## How to use
 
-## Text selection and TalkBack
+- Open a file in Listok, or choose Listok from another app’s **Open with** menu.
+- In a PDF, tap **Aa** to switch to text that fits the screen. Tap **PDF** to return to the original layout.
+- Touch and hold text to select it. In reading mode, drag across paragraphs or pages, or choose **Select all** from the selection menu. In the original PDF view, selection stays on one page and requires a text layer. There is no built-in OCR.
+- Open **Table of contents** in the document menu when available. TalkBack can navigate recognized headings. PDF headings come from the document structure; the table of contents can also use PDF bookmarks.
 
-In text documents and PDF text mode, touch and hold text to select it with Android's handles within the current block. Adjacent paragraphs can be grouped for reading. Recognized headings remain separate Android accessibility elements that TalkBack can use for standard heading navigation.
+History keeps up to 256 recent document references and reading positions without keeping separate permanent copies of the files. A temporarily unavailable entry stays in the list. It is removed if reopening it from history fails because access is denied or the file is unavailable, or if a later check still finds it unavailable seven days after the first failed check. The file itself is not deleted. Optional all-files access helps reopen previously selected local documents.
 
-In the original PDF view, touch and hold a word on the page and drag the handles to adjust the range on that page. Copy, Android sharing, and installed apps that accept selected text are available. Image-only pages have no selectable text, and the app does not perform OCR.
+## Development
 
-## Navigation
+Native Android views, Java, and Android’s `PdfRenderer`. No third-party runtime dependencies.
 
-The document menu includes **Table of contents** when the reader detects headings or internal PDF bookmarks. In PDF, tagged headings target the corresponding text and bookmarks target a page. The first request builds the heading list and can be cancelled. Scans without tags have no automatic outline or OCR. PDF structure parsing is limited to 24 MiB and may miss complex encodings or structures.
+The build requires JDK 21, Android SDK Platform 37.2, and Build Tools 37.0.0. Set `JAVA_HOME` and `ANDROID_HOME`, then run `.\build.ps1` in PowerShell. The unsigned APK is written to `build/Listok-unsigned.apk`. To sign a build, pass your own key and password-file paths with `-Key` and `-PasswordFile`. Keep both files outside the repository.
 
-DOCX, EPUB, FB2, zipped FB2, ODT, HTML, XHTML and Markdown use reflowable text. Some formatting and embedded media may be omitted. Word pagination is approximate. Legacy DOC and RTF support common heading styles. TXT has no structural headings.
-
-## Preferences and privacy
-
-Android controls the app language. Choose English, Russian or the system default in Android Settings → Apps → Listok → Language. The app Settings menu offers system, light, dark and AMOLED themes. Custom reading colors take priority. Original PDF pages and illustrations retain their colors.
-
-History keeps up to 256 references and reading positions on device. Optional all files access lets Listok reopen previously chosen local files after temporary access expires. Entries expire when access is lost. Feedback in About opens an editable email draft. Review the technical details before sending. The app does not attach documents. Opening an external link or sharing a file hands it to another app.
-
-## Build and test
-
-See the [source map and verification notes](ARCHITECTURE.md).
-
-On Windows set JAVA_HOME to JDK 21 and ANDROID_HOME to an Android SDK with platform 37.2 and Build Tools 37.0.0. Run `./build.ps1` from PowerShell. The unsigned APK appears in `build/Listok-unsigned.apk`. For a signed build pass `-Key` and `-PasswordFile` with paths outside the checkout. Never commit signing files.
-
-See [test commands](README.md#проверки) for the synthetic document suite. It uses Java 21 and Python 3 with Pillow. The optional accessibility probe runs separately on an emulator.
+[Architecture and testing](ARCHITECTURE.md) · [GitHub Actions build](https://github.com/kirshmelev/Listok/actions/workflows/build.yml) · [Publishing](distribution/PUBLISH.md) · [MIT](LICENSE)
