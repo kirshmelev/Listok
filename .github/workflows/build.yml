@@ -44,6 +44,9 @@ jobs:
           for fixture in fixtures office tagged links contents; do python "$fixture.py"; done
           javac -encoding UTF-8 -d ../build/test ../src/{Book,Legacy,Rich,PdfTags,Refs,DocumentWork,DocumentRange}.java {Check,LinkCheck,ContentsCheck,DocumentWorkCheck,DocumentRangeCheck}.java
           for test in Check LinkCheck ContentsCheck DocumentWorkCheck DocumentRangeCheck; do java -cp ../build/test "io.alex.listok.$test"; done
+          javac -encoding UTF-8 -d ../build/test ../src/DocumentMime.java DocumentMimeCheck.java
+          java -cp ../build/test io.alex.listok.DocumentMimeCheck
+          python light_contrast.py
       - name: Build unsigned APK and validate Android App Bundle
         run: python tools/build.py --bundletool "$RUNNER_TEMP/bundletool.jar"
       - name: Validate listings and generate store kit

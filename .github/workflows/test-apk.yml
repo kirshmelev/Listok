@@ -1,0 +1,64 @@
+name: Test APK for branch pushes
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare pinned Android SDK
+        run: |
+          sdk="$RUNNER_TEMP/listok-sdk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools"
+          cd "$sdk"
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/platform-37.2_r02.zip -o platform.zip
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/build-tools_r37_linux.zip -o tools.zip
+          echo '17af98ec1427a1fed9ea278184aba71e53b87eca103655602f9fc64ef11ea4d3  platform.zip' | sha256sum -c
+          echo '01af179347cbcd9c208b7f8171f7b21f6dd1d2f85bcd15e88caa51d5d7b86060  tools.zip' | sha256sum -c
+          unzip -q platform.zip -d platforms
+          unzip -q tools.zip -d build-tools
+          mv build-tools/android-37.0 build-tools/37.0.0
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Build and verify parallel-install test APK
+        run: |
+          set -euo pipefail
+          python3 tools/build.py --test-apk
+          key="$RUNNER_TEMP/listok-test.jks"
+          keytool -genkeypair -keystore "$key" -storepass android -keypass android \
+            -alias androiddebugkey -dname 'CN=Listok CI Test' -keyalg RSA -keysize 2048 -validity 365
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          "$bt/apksigner" sign --ks "$key" --ks-pass pass:android --key-pass pass:android \
+            --v4-signing-enabled false --out build/Listok-test.apk build/Listok-test-unsigned.apk
+          "$bt/apksigner" verify --print-certs build/Listok-test.apk
+          "$bt/aapt2" dump badging build/Listok-test.apk > build/test-badging.txt
+          grep -Fq "package: name='io.alex.listok.debug'" build/test-badging.txt
+          grep -Fq "application-label:'Listok (TEST)'" build/test-badging.txt
+          grep -Fq "launchable-activity: name='io.alex.listok.Main'" build/test-badging.txt
+          grep -Fq "application-debuggable" build/test-badging.txt
+      - name: Upload single APK
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/Listok-test.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Link to test APK
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          printf '[Download Listok-test.apk](%s) (GitHub login required).\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Each CI run uses a temporary test key; uninstall the older test build before installing a newer one. The release app is unaffected.\n' >> "$GITHUB_STEP_SUMMARY"
