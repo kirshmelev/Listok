@@ -1,0 +1,2 @@
+Updated the About screen with links to GitHub, project support, and the latest APK.
+Fixed document availability checks and temporary-file labels in history.
