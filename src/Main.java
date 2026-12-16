@@ -2,7 +2,6 @@ package io.alex.listok;
 
 import android.app.*;
 import android.content.*;
-import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.graphics.pdf.*;
@@ -22,7 +21,7 @@ import io.alex.listok.ReaderPages.TableLine;
 import java.io.*;
 import java.util.*;
 
-public class Main extends Activity {
+public class Main extends AppActivity {
   static final int M = -1, W = -2;
   static final int STORAGE_SETTINGS = 43;
   CheckBox storageHistory;
@@ -38,20 +37,8 @@ public class Main extends Activity {
   ReaderList list;
   ReaderPages adapter;
   EditText field;
-  boolean oled, night, searching;
+  boolean searching;
   int bg, card, ink, muted, accent, tint, onAccent, line;
-
-  int dp(float n) {
-    return Math.round(getResources().getDisplayMetrics().density * n);
-  }
-
-  int col(String s) {
-    return Color.parseColor("#" + s);
-  }
-
-  int color(String day, String dark) {
-    return col(night ? dark : day);
-  }
 
   LinearLayout box(boolean vertical) {
     LinearLayout l = new LinearLayout(this);
@@ -173,20 +160,6 @@ public class Main extends Activity {
     l.addView(new Glyph(key, title, r));
   }
 
-  void toast(String s) {
-    Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-  }
-
-  static final String SUPPORT = "support@kirshmelev.ru";
-
-  String versionName() {
-    try {
-      return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-    } catch (Exception ignored) {
-      return "2.4";
-    }
-  }
-
   String formatName(ReaderDocument d) {
     if (d == null
         || d.ext == null
@@ -231,107 +204,7 @@ public class Main extends Activity {
   }
 
   void about() {
-    LinearLayout body = box(true);
-    pad(body, 22, 12);
-    body.addView(label(getString(R.string.about_text), 16, ink, false), M, W);
-    aboutAction(
-        body,
-        R.string.privacy,
-        () -> msg(getString(R.string.privacy), getString(R.string.privacy_text)));
-    aboutAction(body, R.string.author, () -> openExternal("https://kirshmelev.ru/"));
-    aboutAction(body, R.string.feedback, () -> feedback());
-    ScrollView scroll = new ScrollView(this);
-    scroll.setFillViewport(true);
-    scroll.addView(body);
-    new AlertDialog.Builder(this)
-        .setTitle(getString(R.string.about_title) + versionName())
-        .setView(scroll)
-        .setPositiveButton(getString(R.string.close), null)
-        .show();
-  }
-
-  void aboutAction(LinearLayout body, int title, Runnable run) {
-    TextView control = label(getString(title), 14, onAccent, true);
-    action(control, accent, 20, run);
-    control.setOnFocusChangeListener(
-        (v, focused) -> {
-          GradientDrawable stroke = round(Color.TRANSPARENT, 20);
-          stroke.setStroke(dp(2), ink);
-          v.setForeground(focused ? stroke : null);
-        });
-    control.setGravity(Gravity.CENTER);
-    control.setMinHeight(dp(48));
-    pad(control, 16, 8);
-    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(W, W);
-    params.topMargin = dp(8);
-    params.gravity = Gravity.START;
-    body.addView(control, params);
-  }
-
-  void feedback() {
-    String version = versionName();
-    String subject =
-        getString(R.string.subject_prefix) + version + getString(R.string.subject_suffix);
-    String error = prefs.getString("error", "");
-    String body =
-        getString(R.string.template)
-            + version
-            + "\nAndroid "
-            + Build.VERSION.RELEASE
-            + " (API "
-            + Build.VERSION.SDK_INT
-            + ")"
-            + getString(R.string.device)
-            + Build.MANUFACTURER
-            + " "
-            + Build.MODEL
-            + getString(R.string.font_scale)
-            + Math.round(getResources().getConfiguration().fontScale * 100)
-            + "%"
-            + getString(R.string.theme_info)
-            + (oled
-                ? "AMOLED"
-                : night ? getString(R.string.dark_info) : getString(R.string.light_info))
-            + getString(R.string.last_format)
-            + prefs.getString("lastFormat", getString(R.string.no_data))
-            + getString(R.string.last_error)
-            + (error.isEmpty()
-                ? getString(R.string.no_error)
-                : error + getString(R.string.version) + prefs.getString("errorVersion", ""))
-            + "\n";
-    Uri uri =
-        Uri.parse(
-            "mailto:" + SUPPORT + "?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body));
-    Intent email =
-        new Intent(Intent.ACTION_SENDTO, uri)
-            .putExtra(Intent.EXTRA_EMAIL, new String[] {SUPPORT})
-            .putExtra(Intent.EXTRA_SUBJECT, subject)
-            .putExtra(Intent.EXTRA_TEXT, body);
-    try {
-      startActivity(email);
-    } catch (ActivityNotFoundException | SecurityException ex) {
-      String template = SUPPORT + "\n" + subject + "\n\n" + body;
-      new AlertDialog.Builder(this)
-          .setTitle(getString(R.string.no_mail))
-          .setMessage(template)
-          .setPositiveButton(
-              getString(R.string.copy),
-              (a, b) -> {
-                getSystemService(android.content.ClipboardManager.class)
-                    .setPrimaryClip(ClipData.newPlainText(getString(R.string.feedback), template));
-                toast(getString(R.string.copied));
-              })
-          .setNegativeButton(getString(R.string.close), null)
-          .show();
-    }
-  }
-
-  void msg(String t, String s) {
-    new AlertDialog.Builder(this)
-        .setTitle(t)
-        .setMessage(s)
-        .setPositiveButton(getString(R.string.close), null)
-        .show();
+    startActivity(new Intent(this, AboutActivity.class));
   }
 
   void say(String t) {
@@ -409,16 +282,6 @@ public class Main extends Activity {
     0xff0a1e36,
     0xffdadee3
   };
-
-  protected void attachBaseContext(Context base) {
-    super.attachBaseContext(base);
-    int mode = base.getSharedPreferences("local", 0).getInt("theme", 0);
-    if (mode != 0) {
-      Configuration c = new Configuration();
-      c.uiMode = mode >= 2 ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
-      applyOverrideConfiguration(c);
-    }
-  }
 
   double contrast(int x, int y) {
     double a = Color.luminance(x) + .05, b = Color.luminance(y) + .05;
@@ -536,11 +399,8 @@ public class Main extends Activity {
   }
 
   public void onCreate(Bundle b) {
-    oled = getSharedPreferences("local", 0).getInt("theme", 0) == 3;
-    if (oled) setTheme(R.style.AppOled);
     super.onCreate(b);
     initLabels();
-    night = (getResources().getConfiguration().uiMode & 48) == 32;
     bg = oled ? Color.BLACK : color("F5F8F6", "101513");
     card = oled ? Color.BLACK : color("FFFFFF", "1B2421");
     ink = color("132C26", "EDF5F0");
@@ -695,21 +555,6 @@ public class Main extends Activity {
     openExternal(target);
   }
 
-  void openExternal(String target) {
-    String safe = Refs.external(target);
-    if (safe == null) return;
-    Uri uri = Uri.parse(safe);
-    String scheme = uri.getScheme();
-    Intent i;
-    if ("mailto".equals(scheme)) i = new Intent(Intent.ACTION_SENDTO, uri);
-    else if ("tel".equals(scheme)) i = new Intent(Intent.ACTION_DIAL, uri);
-    else i = new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE);
-    try {
-      startActivity(i);
-    } catch (ActivityNotFoundException | SecurityException e) {
-      toast(getString(R.string.no_handler));
-    }
-  }
 
   class InlineLink extends URLSpan {
     final boolean transparent;

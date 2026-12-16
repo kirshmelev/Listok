@@ -1,6 +1,7 @@
 # Listok Android source map
 
 - `Main`: Android lifecycle, permission prompts, reader controls, search, navigation and gesture coordination.
+- `AboutActivity`: standalone information screen. Its GitHub, APK and support links open in external apps; Listok itself does not request internet access.
 - `HomeScreen`: recent documents and home actions. `ReadingHistory` owns the existing preference format, file permissions, position restore and stale-entry checks.
 - `DocumentLoader`: opens a selected URI, reads metadata and initializes the format parser or PDF renderer on the reader's serial I/O executor. `SharedFiles` is the read-only fallback for previously opened files from shared storage.
 - `ReaderDocument`: document state and in-memory reader caches. `ReaderPages`: the list adapter and recyclable views for text, figures, tables and PDF pages.
