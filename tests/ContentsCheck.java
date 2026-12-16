@@ -96,7 +96,18 @@ public class ContentsCheck {
             doc.array(),
             ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(8, 1).array())
         .get(320)) throw new AssertionError("DOC PAPX");
-    PdfTags tags = PdfTags.index(Files.readAllBytes(Path.of("samples/A0-tags.pdf")), 4);
+    byte[] tagged = Files.readAllBytes(Path.of("samples/A0-tags.pdf"));
+    ByteArrayOutputStream withUnusedStream = new ByteArrayOutputStream();
+    withUnusedStream.write(tagged);
+    withUnusedStream.write(
+        "\n9999 0 obj\n<< /Length 13 >>\nstream\nUNUSED_STREAM\nendstream\nendobj\n"
+            .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+    PdfTags tags = PdfTags.index(withUnusedStream.toByteArray(), 4);
+    if (tags == null || tags.streams.values().stream().anyMatch(x -> x.contains("UNUSED_STREAM")))
+      throw new AssertionError("PDF index kept an unrelated raw stream");
+    java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+    if (PdfTags.index(tagged, 4, () -> checks.incrementAndGet() < 5) != null || checks.get() > 6)
+      throw new AssertionError("PDF indexing did not stop on cancellation");
     if (!tags.headingPages.equals(List.of(0))
         || tags.bookmarks.size() != 1
         || tags.bookmarks.get(0).row != 3) throw new AssertionError("PDF index");

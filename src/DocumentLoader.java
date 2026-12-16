@@ -26,10 +26,25 @@ final class DocumentLoader {
     this.context = context;
   }
 
+  // Only on the first load in a process: another reader screen might own a live temp file.
+  private static boolean cacheChecked;
+
+  private static synchronized void cleanOrphanFiles(File cache) {
+    if (cacheChecked) return;
+    cacheChecked = true;
+    File[] files = cache.listFiles((dir, name) -> name.matches("(?:listok-read-|read)-?[0-9]+\\.tmp"));
+    if (files != null) for (File file : files) if (file.isFile()) file.delete();
+  }
+
   boolean load(ReaderDocument d, int flags, BooleanSupplier current) throws Exception {
     Uri u = d.uri;
     File tmp = null;
+    ParcelFileDescriptor fd = null;
+    boolean loaded = false;
     try {
+      if (!current.getAsBoolean()) return false;
+      File cache = context.getCacheDir();
+      cleanOrphanFiles(cache);
       ContentResolver cr = context.getContentResolver();
       if (d.name == null) d.name = u.getLastPathSegment();
       try {
@@ -62,8 +77,9 @@ final class DocumentLoader {
         d.ext = e;
       }
       boolean pdf = d.ext.equals("pdf") || "application/pdf".equals(d.mime);
+      if (!current.getAsBoolean()) return false;
       AssetFileDescriptor asset = SharedFiles.open(context, u, d.sharedPath);
-      ParcelFileDescriptor fd = asset.getParcelFileDescriptor();
+      fd = asset.getParcelFileDescriptor();
       long sourceSize = fd.getStatSize();
       boolean wholeFile = asset.getStartOffset() == 0
           && (asset.getDeclaredLength() < 0 || asset.getDeclaredLength() == sourceSize);
@@ -71,22 +87,13 @@ final class DocumentLoader {
       if (path != null) d.sharedPath = path;
       if (!pdf || sourceSize < 0 || !wholeFile) {
         // Read from the same descriptor; a temporary provider grant may be short-lived.
-        InputStream source;
-        try {
-          source = asset.createInputStream();
-        } catch (IOException | RuntimeException ex) {
-          try {
-            asset.close();
-          } catch (IOException closeError) {
-            ex.addSuppressed(closeError);
-          }
-          throw ex;
-        }
+        InputStream source = asset.createInputStream();
+        // AutoCloseInputStream now owns the descriptor.
         fd = null;
         int limit = pdf ? 192 * 1024 * 1024 : Book.LIMIT;
         try (InputStream in = source) {
           if (d.bytes > limit) throw Book.big();
-          tmp = File.createTempFile("read", ".tmp", context.getCacheDir());
+          tmp = File.createTempFile("listok-read-", ".tmp", cache);
           try (OutputStream out = new FileOutputStream(tmp)) {
             int n, sum = 0;
             byte[] b = new byte[65536];
@@ -98,14 +105,17 @@ final class DocumentLoader {
             d.bytes = sum;
           }
         }
+        if (!current.getAsBoolean()) return false;
         if (pdf) fd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
         else {
           d.load(tmp, d.ext);
+          if (!current.getAsBoolean()) return false;
           int restored = d.groupParagraphs(d.row);
           if (!d.groupedPosition) d.row = restored;
           d.pages = d.starts.size();
         }
       }
+      if (!current.getAsBoolean()) return false;
       if (pdf) {
         byte[] tagInput = null;
         try {
@@ -125,6 +135,7 @@ final class DocumentLoader {
               byte[] bytes = new byte[(int) length];
               int pos = 0;
               while (pos < bytes.length) {
+                if (!current.getAsBoolean()) return false;
                 int read =
                     android.system.Os.pread(
                         fd.getFileDescriptor(), bytes, pos, bytes.length - pos, pos);
@@ -136,30 +147,27 @@ final class DocumentLoader {
           }
         } catch (Exception | OutOfMemoryError ignored) {
         }
-        try {
-          d.pdf = new PdfRenderer(fd);
-        } catch (Exception e) {
-          if (fd != null) fd.close();
-          throw e;
-        }
+        if (!current.getAsBoolean()) return false;
+        d.pdf = new PdfRenderer(fd);
+        fd = null; // PdfRenderer owns the descriptor after a successful construction.
         d.pages = d.pdf.getPageCount();
         if (d.pages < 1 || d.pages > 100000) throw Book.bad();
-        if (tagInput != null) d.tags = PdfTags.index(tagInput, d.pages);
+        if (tagInput != null) d.tags = PdfTags.index(tagInput, d.pages, current);
+        if (!current.getAsBoolean()) return false;
         d.ratios = new float[d.pages];
-        for (int n = 0; n < Math.min(d.pages, 6); n++)
+        for (int n = 0; n < Math.min(d.pages, 6); n++) {
+          if (!current.getAsBoolean()) return false;
           try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
             if (n == 0) Arrays.fill(d.ratios, ratio(pg));
             else d.ratios[n] = ratio(pg);
           }
+        }
       }
       if (d.pdf == null) {
         d.simple = false;
         d.zoom = Math.max(.75f, Math.min(3, d.zoom));
       }
-      if (!current.getAsBoolean()) {
-        if (d.pdf != null) d.pdf.close();
-        return false;
-      }
+      if (!current.getAsBoolean()) return false;
       if ((flags & 64) != 0)
         try {
           cr.takePersistableUriPermission(u, 1);
@@ -168,16 +176,16 @@ final class DocumentLoader {
       for (UriPermission p : cr.getPersistedUriPermissions())
         if (p.getUri().equals(u) && p.isReadPermission()) d.remember = true;
       d.remember |= SharedFiles.readable(context, d.sharedPath);
-      return true;
-    } catch (Exception | OutOfMemoryError ex) {
-      if (d.pdf != null)
-        try {
-          d.pdf.close();
-        } catch (Exception ignored) {
-        }
-      d.pdf = null;
-      throw ex;
+      loaded = current.getAsBoolean();
+      return loaded;
     } finally {
+      if (fd != null) {
+        try {
+          fd.close();
+        } catch (IOException ignored) {
+        }
+      }
+      if (!loaded) d.release();
       if (tmp != null) tmp.delete();
     }
   }

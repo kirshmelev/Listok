@@ -4,14 +4,14 @@ import android.graphics.Bitmap;
 import android.graphics.pdf.PdfRenderer;
 import android.graphics.pdf.content.PdfPageTextContent;
 import android.net.Uri;
+import android.util.LruCache;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /** Per-document reader state. PDF decoder work is serialized by the reader. */
 final class ReaderDocument extends Book {
+  final DocumentWork.Scope work = new DocumentWork.Scope();
   Uri uri;
   String name, mime, ext, sharedPath;
   long bytes = -1, modified;
@@ -20,7 +20,7 @@ final class ReaderDocument extends Book {
   float[] ratios;
   PdfTags tags;
   List<PdfTags.Entry> contents;
-  final android.util.LruCache<Integer, PdfPageStructure> structures = new android.util.LruCache<>(64);
+  final LruCache<Integer, PdfPageStructure> structures = new LruCache<>(64);
   int row, offset, preferred = -1;
   float zoom = 1, otherZoom = 1;
   boolean simple, groupedPosition;
@@ -29,21 +29,37 @@ final class ReaderDocument extends Book {
     return pdf != null && !simple;
   }
 
-  final android.util.LruCache<String, Bitmap> pictures =
-      new android.util.LruCache<String, Bitmap>(16 * 1024 * 1024) {
+  final LruCache<String, Bitmap> pictures =
+      new LruCache<String, Bitmap>(16 * 1024 * 1024) {
         protected int sizeOf(String k, Bitmap b) {
           return b.getByteCount();
         }
       };
-  final android.util.LruCache<Integer, String> flowCache = new android.util.LruCache<>(32);
   final Set<Integer> requested = new HashSet<>();
   boolean remember;
-  LinkedHashMap<Integer, String> text =
-      new LinkedHashMap<Integer, String>(32, .75f, true) {
-        protected boolean removeEldestEntry(Map.Entry<Integer, String> e) {
-          return size() > 90;
-        }
-      };
+  final LruCache<Integer, String> text = new LruCache<>(2 * 1024 * 1024) {
+    protected int sizeOf(Integer page, String value) {
+      return Math.max(24 * 1024, 64 + value.length() * 2);
+    }
+  };
+
+  // Only on the serial document worker, after detaching the reader UI.
+  void release() {
+    PdfRenderer open = pdf;
+    pdf = null;
+    try {
+      if (open != null) open.close();
+    } catch (RuntimeException e) {
+      android.util.Log.w("Listok", "Unable to close PDF renderer", e);
+    } finally {
+      text.evictAll();
+      structures.evictAll();
+      pictures.evictAll();
+      images.clear();
+      tags = null;
+      contents = null;
+    }
+  }
 
   String extract(int n) throws Exception {
     String s = text.get(n);

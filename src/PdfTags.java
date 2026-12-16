@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.*;
 
 import java.io.*;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.regex.*;
 import java.util.zip.InflaterInputStream;
 
@@ -271,14 +272,21 @@ final class PdfTags {
   }
 
   static PdfTags index(byte[] bytes, int count) {
+    return index(bytes, count, () -> true);
+  }
+
+  static PdfTags index(byte[] bytes, int count, BooleanSupplier current) {
     try {
+      if (!current.getAsBoolean()) return null;
       String data = new String(bytes, ISO_8859_1);
       if (!data.contains("/Outlines")
           && !data.contains("/StructTreeRoot")
           && !data.contains("/ObjStm")
           && !data.contains("/Annots")) return null;
       PdfTags tags = new PdfTags();
-      tags.read(data);
+      tags.read(data, current);
+      if (!current.getAsBoolean()) return null;
+      tags.keepPageStreams();
       tags.indexHeadings();
       return tags.pages.size() == count ? tags : null;
     } catch (Exception | StackOverflowError | OutOfMemoryError ex) {
@@ -286,12 +294,13 @@ final class PdfTags {
     }
   }
 
-  void read(String data) throws Exception {
+  void read(String data, BooleanSupplier current) throws Exception {
     Matcher m = OBJ.matcher(data);
     Parser p = new Parser(data);
     int at = 0;
     ArrayList<Dict> compressed = new ArrayList<>();
     while (at < data.length() && m.find(at)) {
+      if (!current.getAsBoolean()) return;
       int id = Integer.parseInt(m.group(1));
       p.pos = m.end();
       at = p.pos;
@@ -313,10 +322,12 @@ final class PdfTags {
       }
     }
     for (Dict d : compressed) {
+      if (!current.getAsBoolean()) return;
       Parser q = new Parser(stream(d));
       int first = num(d.get("First")), n = num(d.get("N"));
       if (n > 20000) throw Book.big();
       for (int i = 0; i < n; i++) {
+        if (!current.getAsBoolean()) return;
         int id = Integer.parseInt(q.word()), off = Integer.parseInt(q.word()), save = q.pos;
         q.pos = first + off;
         objects.putIfAbsent(id, q.val(0));
@@ -325,6 +336,7 @@ final class PdfTags {
     }
     for (Object obj : objects.values())
       if (obj instanceof Dict) {
+        if (!current.getAsBoolean()) return;
         Dict root = (Dict) obj;
         if (!root.name("Type").equals("/Catalog")) continue;
         Dict tree = dict(root.get("StructTreeRoot"));
@@ -351,6 +363,26 @@ final class PdfTags {
         }
         return;
       }
+  }
+
+  // Once the index is built, only tagged pages need their original content streams.
+  // Font data, compressed object containers and untagged page streams are no longer read.
+  private void keepPageStreams() {
+    Set<Dict> live = Collections.newSetFromMap(new IdentityHashMap<>());
+    for (Dict page : pages) {
+      if (!roles.containsKey(page) && !figures.containsKey(page)) continue;
+      Object content = ref(page.get("Contents"));
+      if (content instanceof List) {
+        for (Object item : (List<?>) content) {
+          Dict stream = dict(item);
+          if (stream != null) live.add(stream);
+        }
+      } else {
+        Dict stream = dict(content);
+        if (stream != null) live.add(stream);
+      }
+    }
+    streams.keySet().retainAll(live);
   }
 
   final Map<String, Object> destinations = new HashMap<>();

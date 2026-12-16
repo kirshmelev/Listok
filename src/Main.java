@@ -21,14 +21,13 @@ import io.alex.listok.ReaderPages.Sheet;
 import io.alex.listok.ReaderPages.TableLine;
 import java.io.*;
 import java.util.*;
-import java.util.concurrent.*;
 
 public class Main extends Activity {
   static final int M = -1, W = -2;
   static final int STORAGE_SETTINGS = 43;
   CheckBox storageHistory;
   boolean storageIntro, storageSettingsPending;
-  final ExecutorService io = Executors.newSingleThreadExecutor();
+  final DocumentWork io = new DocumentWork();
   final PdfPageViews pdfPageViews = new PdfPageViews(this);
   ReadingHistory readingHistory;
   DocumentLoader documents;
@@ -362,10 +361,13 @@ public class Main extends Activity {
     field = null;
     ReaderDocument d = doc;
     doc = null;
-    if (d != null && d.pdf != null) io.execute(() -> d.pdf.close());
+    if (list != null) list.setAdapter(null);
     list = null;
     adapter = null;
     root.removeAllViews();
+    bar = bottom = null;
+    number = caption = null;
+    if (d != null) io.retire(d.work, d::release);
     hit = -1;
     term = "";
     pending = -1;
@@ -887,6 +889,7 @@ public class Main extends Activity {
     fill(root, loading);
     readingHistory.restore(d, saved, fromHistory);
     io.execute(
+        d.work,
         () -> {
           try {
             if (documents.load(d, flags, () -> doc == d))
@@ -1082,6 +1085,7 @@ public class Main extends Activity {
         new java.util.concurrent.atomic.AtomicBoolean();
     wait.setOnDismissListener(v -> cancelled.set(true));
     io.execute(
+        d.work,
         () -> {
           List<PdfTags.Entry> entries = new ArrayList<>();
           HashSet<String> seen = new HashSet<>();
@@ -1424,6 +1428,7 @@ public class Main extends Activity {
 
   void seek(ReaderDocument d, String q, int dir, int start, int from, int step, int seq) {
     io.execute(
+        d.work,
         () -> {
           int n = d.count(), k = step;
           for (; k <= n && seq == findSeq; k++) {
@@ -1454,7 +1459,7 @@ public class Main extends Activity {
                     });
                 return;
               }
-            if (d.pdf != null && k < n && seq == findSeq && !io.isShutdown()) {
+            if (d.pdf != null && k < n && seq == findSeq) {
               seek(d, q, dir, start, from, k + 1, seq);
               return;
             }

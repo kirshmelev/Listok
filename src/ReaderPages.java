@@ -111,9 +111,10 @@ final class ReaderPages extends BaseAdapter {
 
     void load(ReaderDocument d, int n) {
       page = n;
-      String saved = d.flowCache.get(n);
-      if (saved != null && d.structures.get(n) != null) {
-        show(d, n, saved);
+      String saved = d.text.get(n);
+      PdfPageStructure savedStructure = d.structures.get(n);
+      if (saved != null && savedStructure != null) {
+        show(d, n, saved, savedStructure);
         return;
       }
       removeAllViews();
@@ -121,32 +122,33 @@ final class ReaderPages extends BaseAdapter {
           reader.label(reader.getString(R.string.page_prefix) + (n + 1) + "…", 18 * d.zoom, reader.readingInk, false));
       if (!d.requested.add(n)) return;
       reader.io.execute(
+          d.work,
           () -> {
             if (reader.doc != d) return;
-            String result = "";
+            String s = "";
+            PdfPageStructure sem = null;
             try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
-              result = d.extract(pg);
-              PdfPageStructure.inspect(d, pg, result);
+              s = d.extract(pg);
+              sem = PdfPageStructure.inspect(d, pg, s);
             } catch (Exception | OutOfMemoryError ignored) {
             }
-            String s = result;
+            String result = s;
+            PdfPageStructure structure = sem;
             reader.runOnUiThread(
                 () -> {
                   if (reader.doc != d) return;
                   d.requested.remove(n);
-                  d.flowCache.put(n, s);
                   if (!d.simple) return;
                   for (int k = 0; k < reader.list.getChildCount(); k++) {
                     View v = reader.list.getChildAt(k);
                     if (v instanceof ContentRow) v = ((ContentRow) v).content();
-                    if (v instanceof Flow && ((Flow) v).page == n) ((Flow) v).show(d, n, s);
+                    if (v instanceof Flow && ((Flow) v).page == n) ((Flow) v).show(d, n, result, structure);
                   }
                 });
           });
     }
 
-    void show(ReaderDocument d, int n, String s) {
-      PdfPageStructure sem = d.structures.get(n);
+    void show(ReaderDocument d, int n, String s, PdfPageStructure sem) {
       if (sem != null && !sem.page.parts.isEmpty()) {
         reader.pdfPageViews.render(d, n, s, sem, this, 0, 0);
         if (reader.pending == n && reader.hit == n)
@@ -220,6 +222,7 @@ final class ReaderPages extends BaseAdapter {
         return;
       }
       reader.io.execute(
+          d.work,
           () -> {
             if (reader.doc != d || !id.equals(key)) return;
             Bitmap image = d.pictures.get(id);
@@ -445,6 +448,7 @@ final class ReaderPages extends BaseAdapter {
       Point point = pdfPoint(x, y);
       int n = row, token = ++selectionVersion;
       reader.io.execute(
+          d.work,
           () -> {
             PdfSelection.Range found = null;
             if (reader.doc == d && d.pdf != null) {
@@ -497,6 +501,7 @@ final class ReaderPages extends BaseAdapter {
       int n = row, token = selectionVersion;
       PdfSelection.Range before = range;
       reader.io.execute(
+          d.work,
           () -> {
             PdfSelection.Range found = null;
             if (d == reader.doc && d.pdf != null) {
@@ -642,8 +647,10 @@ final class ReaderPages extends BaseAdapter {
       }
       String query = sel >= 0 ? reader.term : "";
       reader.io.execute(
+          d.work,
           () -> {
             if (reader.doc != d || token != version || !d.paper()) return;
+            Bitmap unpublished = null;
             try (PdfRenderer.Page pg = d.pdf.openPage(n)) {
               float ratio = DocumentLoader.ratio(pg);
               int pw = pg.getWidth(), ph = pg.getHeight();
@@ -654,8 +661,10 @@ final class ReaderPages extends BaseAdapter {
                       (float) Math.sqrt(4200000d / (wide * (double) high)));
               int bw = Math.max(1, (int) (wide * k)), bh = Math.max(1, (int) (high * k));
               Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+              unpublished = bm;
               bm.eraseColor(Color.WHITE);
               pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+              if (reader.doc != d || token != version) return;
               String text;
               try {
                 text = d.extract(pg);
@@ -685,11 +694,15 @@ final class ReaderPages extends BaseAdapter {
                 }
               }
               PdfPageStructure sem = PdfPageStructure.inspect(d, pg, text);
+              if (reader.doc != d || token != version) return;
               String result = text;
               float target = scroll, tx = x;
               reader.runOnUiThread(
                   () -> {
-                    if (reader.doc != d || token != version) return;
+                    if (reader.doc != d || token != version) {
+                      bm.recycle();
+                      return;
+                    }
                     d.ratios[n] = ratio;
                     if (height != high) resize(high);
                     image.setImageBitmap(bm);
@@ -726,6 +739,7 @@ final class ReaderPages extends BaseAdapter {
                           if (reader.doc == d && token == version && d.paper()) reader.focusRow(n);
                         });
                   });
+              unpublished = null;
             } catch (Exception | OutOfMemoryError e) {
               reader.runOnUiThread(
                   () -> {
@@ -735,6 +749,8 @@ final class ReaderPages extends BaseAdapter {
                       layer.setText(reader.getString(R.string.render_failed) + (n + 1));
                     }
                   });
+            } finally {
+              if (unpublished != null) unpublished.recycle();
             }
           });
     }

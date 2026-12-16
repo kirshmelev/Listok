@@ -48,8 +48,8 @@ jobs:
         working-directory: tests
         run: |
           for fixture in fixtures office tagged links contents; do python "$fixture.py"; done
-          javac -encoding UTF-8 -d ../build/test ../src/{Book,Legacy,Rich,PdfTags,Refs}.java {Check,LinkCheck,ContentsCheck}.java
-          for test in Check LinkCheck ContentsCheck; do java -cp ../build/test "io.alex.listok.$test"; done
+          javac -encoding UTF-8 -d ../build/test ../src/{Book,Legacy,Rich,PdfTags,Refs,DocumentWork}.java {Check,LinkCheck,ContentsCheck,DocumentWorkCheck}.java
+          for test in Check LinkCheck ContentsCheck DocumentWorkCheck; do java -cp ../build/test "io.alex.listok.$test"; done
       - name: Build unsigned APK and validate Android App Bundle
         run: python tools/build.py --bundletool "$RUNNER_TEMP/bundletool.jar"
       - name: Validate listings and generate store kit
