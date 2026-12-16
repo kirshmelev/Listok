@@ -87,12 +87,12 @@ final class DocumentLoader {
       }
       fd = asset.getParcelFileDescriptor();
       long sourceSize = fd.getStatSize();
-      boolean wholeFile = asset.getStartOffset() == 0
-          && (asset.getDeclaredLength() < 0 || asset.getDeclaredLength() == sourceSize);
+      boolean wholeFile = SharedFiles.wholeFile(asset, sourceSize);
+      d.streamed = sourceSize < 0 || !wholeFile;
       if (wholeFile && sourceSize >= 0) d.bytes = sourceSize;
       String path = wholeFile ? SharedFiles.fromDescriptor(context, fd) : null;
       if (path != null) d.sharedPath = path;
-      if (!pdf || sourceSize < 0 || !wholeFile) {
+      if (!pdf || d.streamed) {
         // Read from the same descriptor; a temporary provider grant may be short-lived.
         InputStream source = asset.createInputStream();
         // AutoCloseInputStream now owns the descriptor.

@@ -5,6 +5,7 @@ import static io.alex.listok.Main.W;
 
 import android.app.AlertDialog;
 import android.net.Uri;
+import android.os.Environment;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.widget.ImageView;
@@ -21,6 +22,7 @@ final class HomeScreen {
   private final Main reader;
   private final ReadingHistory history;
   private LinearLayout entries;
+  private boolean rememberExternal;
 
   HomeScreen(Main reader, ReadingHistory history) {
     this.reader = reader;
@@ -87,7 +89,12 @@ final class HomeScreen {
     render();
   }
 
+  void refreshStorageIndicators() {
+    if (rememberExternal != Environment.isExternalStorageManager()) render();
+  }
+
   void render() {
+    rememberExternal = Environment.isExternalStorageManager();
     entries.removeAllViews();
     JSONArray h = history.entries();
     if (h.length() == 0) {
@@ -138,7 +145,7 @@ final class HomeScreen {
       title.setEllipsize(TextUtils.TruncateAt.END);
       info.addView(title);
       String detail =
-          (j.optBoolean("temporary") ? reader.getString(R.string.temporary) : "")
+          ((j.optBoolean("providerOnly") || !rememberExternal) ? reader.getString(R.string.temporary) : "")
               + reader.getString(R.string.page_short)
               + j.optInt("page")
               + reader.getString(R.string.of)

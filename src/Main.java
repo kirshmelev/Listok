@@ -483,7 +483,10 @@ public class Main extends AppActivity {
           .setOnCancelListener(d -> finishStorageIntro())
           .show();
     }
-    if (doc == null && homeView != null) checkHistory();
+    if (doc == null && homeView != null) {
+      homeView.refreshStorageIndicators();
+      checkHistory();
+    }
   }
 
   void launchStorageSettings() {
@@ -505,7 +508,10 @@ public class Main extends AppActivity {
     prefs.edit().putBoolean("storage_prompt_seen", true).apply();
     if (storageHistory != null)
       storageHistory.setChecked(Environment.isExternalStorageManager());
-    if (doc == null && homeView != null) checkHistory();
+    if (doc == null && homeView != null) {
+      homeView.refreshStorageIndicators();
+      checkHistory();
+    }
   }
 
   protected void onDestroy() {

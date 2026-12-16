@@ -17,6 +17,11 @@ import java.io.IOException;
 final class SharedFiles {
   private SharedFiles() {}
 
+  static boolean wholeFile(AssetFileDescriptor asset, long size) {
+    return asset.getStartOffset() == 0
+        && (asset.getDeclaredLength() < 0 || asset.getDeclaredLength() == size);
+  }
+
   // Use the path of a successfully opened descriptor, not a path or a display name supplied
   // by an intent/provider. Cloud streams, pipes and app-private files get no fallback.
   static String fromDescriptor(Context context, ParcelFileDescriptor fd) {

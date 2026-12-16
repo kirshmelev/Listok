@@ -39,6 +39,15 @@ final class ReadingHistory {
       if (row == null) continue;
       if (row.remove("bytes") != null) updated = true;
       if (row.remove("missingSince") != null) updated = true;
+      if (row.has("temporary")) {
+        try {
+          if (row.optBoolean("temporary") && row.optString("sharedPath").isEmpty())
+            row.put("providerOnly", true);
+        } catch (Exception ignored) {
+        }
+        row.remove("temporary");
+        updated = true;
+      }
     }
     if (updated) save(history);
   }
@@ -100,7 +109,7 @@ final class ReadingHistory {
               .put("name", d.name)
               .put("type", d.ext)
               .put("mime", d.mime)
-              .put("temporary", !d.remember)
+              .put("providerOnly", d.streamed || (d.sharedPath == null && !d.remember))
               .put("sharedPath", d.sharedPath)
               .put("row", row)
               .put("grouped", true)
@@ -192,16 +201,16 @@ final class ReadingHistory {
             if (j == null) continue;
             String s = j.optString("uri");
             Uri uri = Uri.parse(s);
-            boolean direct = SharedFiles.readable(context, j.optString("sharedPath"));
-            try {
-              if (!direct)
-                try (AssetFileDescriptor fd =
-                    context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
-                  if (fd == null) throw new FileNotFoundException();
-                }
-              boolean temporary = !direct && !grants.contains(uri);
-              if (temporary != j.optBoolean("temporary")) {
-                j.put("temporary", temporary);
+            String path = j.optString("sharedPath");
+            if (SharedFiles.readable(context, path)) continue;
+            try (AssetFileDescriptor asset =
+                context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+              if (asset == null) throw new FileNotFoundException();
+              long size = asset.getParcelFileDescriptor().getStatSize();
+              boolean providerOnly = size < 0 || !SharedFiles.wholeFile(asset, size)
+                  || (path.isEmpty() && !grants.contains(uri));
+              if (providerOnly != j.optBoolean("providerOnly")) {
+                j.put("providerOnly", providerOnly);
                 changed = true;
               }
             } catch (FileNotFoundException | SecurityException absent) {

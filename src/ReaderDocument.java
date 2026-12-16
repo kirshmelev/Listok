@@ -36,7 +36,7 @@ final class ReaderDocument extends Book {
         }
       };
   final Set<Integer> requested = new HashSet<>();
-  boolean remember;
+  boolean remember, streamed;
   final LruCache<Integer, String> text = new LruCache<>(2 * 1024 * 1024) {
     protected int sizeOf(Integer page, String value) {
       return Math.max(24 * 1024, 64 + value.length() * 2);
