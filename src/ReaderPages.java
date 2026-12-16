@@ -3,6 +3,7 @@ package io.alex.listok;
 import static io.alex.listok.Main.M;
 import static io.alex.listok.Main.W;
 
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.*;
 import android.graphics.pdf.PdfRenderer;
 import android.view.*;
@@ -328,8 +329,12 @@ final class ReaderPages extends BaseAdapter {
             cellWidth = Math.max(reader.dp(76), Math.round(full * (units / (float) sum)));
           }
           int color = reader.customPalette ? reader.readingBg : b.header ? reader.tint : b.tr % 2 == 0 ? reader.bg : reader.card;
-          if (!reader.customPalette && !reader.night && c.bg >= 0 && Color.luminance(0xff000000 | c.bg) > .56f)
-            color = 0xff000000 | c.bg;
+          if (!reader.customPalette && !reader.night && c.bg >= 0) {
+            int imported = 0xff000000 | c.bg;
+            if (reader.contrast(reader.readingInk, imported) >= 4.5
+                && reader.contrast(Main.LIGHT_LINK, imported) >= 4.5)
+              color = imported;
+          }
           LinearLayout group = reader.box(true);
           group.setImportantForAccessibility(2);
           group.setBackgroundColor(color);
@@ -340,7 +345,7 @@ final class ReaderPages extends BaseAdapter {
           t.setImportantForAccessibility(1);
           reader.bindText(
               t,
-              value.isEmpty() ? "—" : reader.paintText(value, row, c.at, b, false),
+              value.isEmpty() ? "—" : reader.paintText(value, row, c.at, b, false, color),
               r.links,
               c.at,
               false);
@@ -581,7 +586,9 @@ final class ReaderPages extends BaseAdapter {
       overlay.setImportantForAccessibility(2);
       addView(overlay);
       badge = reader.label("", 12, reader.muted, true);
-      badge.setBackground(reader.round(reader.card, 9));
+      GradientDrawable badgeShape = reader.round(reader.card, 9);
+      if (!reader.night) badgeShape.setStroke(reader.dp(1), Main.LIGHT_CONTROL_OUTLINE);
+      badge.setBackground(badgeShape);
       reader.pad(badge, 7, 3);
       badge.setImportantForAccessibility(2);
       FrameLayout.LayoutParams lp =

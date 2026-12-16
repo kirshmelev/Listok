@@ -113,7 +113,11 @@ public final class AboutActivity extends AppActivity {
     int pressed = (foreground & 0x00ffffff) | 0x26000000;
     button.setBackgroundTintList(null);
     button.setBackground(new RippleDrawable(ColorStateList.valueOf(pressed), shape, null));
-    button.setOnFocusChangeListener((v, focused) -> shape.setStroke(focused ? dp(2) : 0, foreground));
+    int outlineWidth = !night && background != accent ? dp(1) : 0;
+    shape.setStroke(outlineWidth, Main.LIGHT_CONTROL_OUTLINE);
+    button.setOnFocusChangeListener(
+        (v, focused) -> shape.setStroke(focused ? dp(2) : outlineWidth,
+            focused ? foreground : Main.LIGHT_CONTROL_OUTLINE));
     button.setOnClickListener(v -> open.run());
     return button;
   }

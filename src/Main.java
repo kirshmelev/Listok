@@ -38,6 +38,8 @@ public class Main extends AppActivity {
   ReaderPages adapter;
   EditText field;
   boolean searching;
+  static final int LIGHT_CONTROL_OUTLINE = 0xff52756c;
+  static final int LIGHT_LINK = 0xff0055a0;
   int bg, card, ink, muted, accent, tint, onAccent, line;
 
   LinearLayout box(boolean vertical) {
@@ -76,17 +78,20 @@ public class Main extends AppActivity {
   }
 
   void action(View v, int c, int r, Runnable run) {
+    GradientDrawable body = round(c, r);
+    boolean outlined = !night && c == tint;
+    if (outlined) body.setStroke(dp(1), LIGHT_CONTROL_OUTLINE);
     v.setBackground(
         new RippleDrawable(
             android.content.res.ColorStateList.valueOf(color("30006055", "40C8FFED")),
-            round(c, r),
+            body,
             round(Color.WHITE, r)));
     v.setFocusable(true);
     v.setOnClickListener(x -> run.run());
     v.setOnFocusChangeListener(
         (x, f) -> {
           GradientDrawable a = round(0, r);
-          a.setStroke(dp(2), accent);
+          a.setStroke(dp(2), !night && c == accent ? onAccent : accent);
           x.setForeground(f ? a : null);
         });
     v.setAccessibilityDelegate(
@@ -585,7 +590,7 @@ public class Main extends AppActivity {
         p.setUnderlineText(false);
         return;
       }
-      if (!customPalette) p.setColor(night ? 0xff94dcff : 0xff0055a0);
+      if (!customPalette) p.setColor(night ? 0xff94dcff : LIGHT_LINK);
       p.setUnderlineText(true);
     }
   }
@@ -1144,6 +1149,7 @@ public class Main extends AppActivity {
     EditText e = new EditText(this);
     e.setInputType(2);
     e.setHint(getString(R.string.range) + doc.pages);
+    if (!night) e.setHintTextColor(muted);
     e.setText("" + (current() + 1));
     e.selectAll();
     pad(e, 24, 12);
@@ -1273,6 +1279,7 @@ public class Main extends AppActivity {
     field = new EditText(this);
     field.setSingleLine();
     field.setHint(getString(R.string.find));
+    if (!night) field.setHintTextColor(muted);
     field.setImeOptions(3);
     field.setInputType(1 | 524288);
     field.setTextSize(17);
@@ -1629,6 +1636,10 @@ public class Main extends AppActivity {
   }
 
   SpannableString paintText(String s, int row, int offset, Rich.Block b, boolean plain) {
+    return paintText(s, row, offset, b, plain, readingBg);
+  }
+
+  SpannableString paintText(String s, int row, int offset, Rich.Block b, boolean plain, int surface) {
     SpannableString span = new SpannableString(s);
     if (!plain && b != null) {
       for (Rich.Run r : b.runs) {
@@ -1642,7 +1653,7 @@ public class Main extends AppActivity {
           span.setSpan(new RelativeSizeSpan(Math.max(.8f, Math.min(2.4f, r.s.sz / 24f))), a, e, 33);
         if (!customPalette && r.s.color >= 0) {
           int c = 0xff000000 | r.s.color;
-          if (contrast(c, readingBg) >= 4.5) span.setSpan(new ForegroundColorSpan(c), a, e, 33);
+          if (contrast(c, surface) >= 4.5) span.setSpan(new ForegroundColorSpan(c), a, e, 33);
         }
       }
     }
