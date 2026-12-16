@@ -5,18 +5,12 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-    inputs:
-      existing_release:
-        description: 'Existing public release to add Listok.apk to (e.g. v2.2); leave empty to build only'
-        required: false
-        type: string
 
 permissions:
   contents: read
 
 jobs:
   package:
-    if: github.event_name != 'workflow_dispatch' || inputs.existing_release == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -101,51 +95,31 @@ jobs:
           trap 'rm -f -- "$key"' EXIT
           printf '%s' "$KEYSTORE_DATA" | base64 --decode > "$key"
           unset KEYSTORE_DATA
-          apk="Listok-${GITHUB_REF_NAME#v}.apk"
+          apk=Listok.apk
+          unsigned="kit/Listok-${GITHUB_REF_NAME#v}-unsigned.apk"
           signer=android-37.0/lib/apksigner.jar
-          java -jar "$signer" sign --ks "$key" --ks-key-alias listok --ks-pass env:STORE_PASSWORD --v4-signing-enabled false --out "$apk" "kit/${apk%.apk}-unsigned.apk"
+          java -jar "$signer" sign --ks "$key" --ks-key-alias listok --ks-pass env:STORE_PASSWORD --v4-signing-enabled false --out "$apk" "$unsigned"
           unset STORE_PASSWORD
           java -jar "$signer" verify --print-certs "$apk" > cert.txt
           grep -Fq 'certificate SHA-256 digest: 9f9f74d97651bfe7081e6a6c6680fb1fbedc9d0044e901414a1b571b28b6ca4f' cert.txt
-          cp -- "$apk" Listok.apk
-          sha256sum "$apk" Listok.apk > SHA256SUMS
+          sha256sum "$apk" > SHA256SUMS
       - name: Publish installable APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Лист / Listok ${GITHUB_REF_NAME#v}" --notes-file kit/release.md \
-            "Listok-${GITHUB_REF_NAME#v}.apk" Listok.apk SHA256SUMS
+            Listok.apk SHA256SUMS
 
-  stable-download:
-    name: Add stable APK to an existing release
-    if: github.event_name == 'workflow_dispatch' && inputs.existing_release != '' && github.repository == 'kirshmelev/Listok' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    concurrency:
-      group: stable-apk-${{ inputs.existing_release }}
-    steps:
-      - name: Verify the published APK and add its stable alias
+      - name: Verify published assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.existing_release }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName \
-            | jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and (.isDraft or .isPrerelease | not)'
-          apk="Listok-${RELEASE_TAG#v}.apk"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$apk" --pattern SHA256SUMS
-          expected=$(awk -v apk="$apk" '$2 == apk { print $1 }' SHA256SUMS)
-          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
-          printf '%s  %s\n' "$expected" "$apk" | sha256sum -c
-          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          if grep -Fxq Listok.apk <<< "$assets"; then
-            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern Listok.apk
-            cmp -- "$apk" Listok.apk
-          else
-            cp -- "$apk" Listok.apk
-            gh release upload "$RELEASE_TAG" Listok.apk --repo "$GITHUB_REPOSITORY"
-          fi
+          mkdir published
+          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort)
+          [[ "$assets" == $'Listok.apk\nSHA256SUMS' ]]
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir published \
+            --pattern Listok.apk --pattern SHA256SUMS
+          cmp SHA256SUMS published/SHA256SUMS
+          (cd published && sha256sum -c SHA256SUMS)
