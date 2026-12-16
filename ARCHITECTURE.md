@@ -12,12 +12,12 @@
 The Activity owns view changes and history writes on the main thread. The serial reader executor opens, renders and closes PDF pages and handles selection/search work; do not introduce a second concurrent path into a renderer. History availability probes use a separate worker; stale probe results are discarded if navigation changes.
 
 For the reproducible parser, link, and contents checks, see the **Test document parsing, navigation and links** step in `.github/workflows/build.yml`. On Android, also exercise a persisted system-picker file and a temporary external URI before and after the shared-storage permission is revoked. For rendering changes, check both PDF modes, text selection and accessibility tree headings/tables on real fixtures.
+
 ### Document lifetime and storage
 
 - `DocumentWork` drops queued jobs when a document is closed. An in-flight job can finish its current call, but stops before its next expensive step or UI delivery. Cleanup runs on the same thread, before the next document load.
 - The active reader keeps parsed rows and bounded image/text/structure caches in memory. Closing it detaches the old page list, releases the PDF renderer and empties the caches. Unpublished stale page bitmaps are disposed of; bitmaps already handed to Android views are not explicitly recycled.
-- Only streams or formats that need a seekable input are staged to an app-cache file. The loader unlinks it even on a failed or cancelled open; the first load after a process restart also removes orphaned Listok staging files. The app does not cache whole documents permanently. History, position and preferences are stored separately and are not cleared.
-
+- The loader stages non-PDF formats and non-seekable PDFs to an app-cache file. The loader unlinks it even on a failed or cancelled open; the first load after a process restart also removes orphaned Listok staging files. The app does not cache whole documents permanently. History, position and preferences are stored separately and are not cleared.
 
 ### Text selection
 

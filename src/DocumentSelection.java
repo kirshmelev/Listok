@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.view.*;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 import java.text.BreakIterator;
@@ -157,14 +158,18 @@ final class DocumentSelection {
     if (end == BreakIterator.DONE) end = value.length();
     int start = words.preceding(end);
     if (start == BreakIterator.DONE) start = at;
+    boolean wasActive = range != null;
     range = new DocumentRange(binding.point(start), binding.point(end));
     refresh(true);
+    if (!wasActive) notifyActionsChanged();
   }
 
   void selectAll() {
     if (!available()) return;
+    boolean wasActive = range != null;
     range = DocumentRange.all(reader.doc.count());
     refresh(true);
+    if (!wasActive && range != null) notifyActionsChanged();
     reader.say(reader.getString(R.string.document_all_selected));
   }
 
@@ -175,13 +180,23 @@ final class DocumentSelection {
     if (menu != null) menu.invalidateContentRect();
   }
 
+  private void notifyActionsChanged() {
+    if (reader.list == null) return;
+    AccessibilityEvent changed = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+    reader.list.onInitializeAccessibilityEvent(changed);
+    changed.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
+    reader.list.sendAccessibilityEventUnchecked(changed);
+  }
+
   void stop() {
+    boolean wasActive = range != null;
     ActionMode old = menu;
     menu = null;
     range = null;
     edge = -1;
     if (old != null) old.finish();
     if (reader.list != null) reader.list.invalidate();
+    if (wasActive) notifyActionsChanged();
   }
 
   boolean keyboard(KeyEvent event) {
