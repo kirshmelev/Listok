@@ -56,6 +56,7 @@
     <string name="no_picker">"System file picker unavailable"</string>
     <string name="app_name">"Listok"</string>
     <string name="menu">"Menu"</string>
+    <string name="exit_app">"Exit"</string>
     <string name="clear_history">"Clear history"</string>
     <string name="confirm_clear">"Clear history?"</string>
     <string name="files_safe">"Your files will stay where they are."</string>

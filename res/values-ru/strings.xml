@@ -56,6 +56,7 @@
     <string name="no_picker">"Системный выбор файла недоступен"</string>
     <string name="app_name">"Лист"</string>
     <string name="menu">"Меню"</string>
+    <string name="exit_app">"Выход"</string>
     <string name="clear_history">"Очистить историю"</string>
     <string name="confirm_clear">"Очистить историю?"</string>
     <string name="files_safe">"Сами файлы останутся на месте."</string>

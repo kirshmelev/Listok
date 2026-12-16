@@ -519,9 +519,18 @@ public class Main extends AppActivity {
     }
   }
 
+  private boolean exitRequested;
+
+  void exitApp() {
+    exitRequested = true;
+    if (isTaskRoot()) finishAndRemoveTask();
+    else finish();
+  }
+
   protected void onDestroy() {
     clear();
     readingHistory.close();
+    if (exitRequested) io.execute(new DocumentWork.Scope(), documents::cleanStagingOnExit);
     io.shutdown();
     super.onDestroy();
   }

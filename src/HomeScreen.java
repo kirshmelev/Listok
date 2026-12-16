@@ -74,6 +74,12 @@ final class HomeScreen {
                     reader.about();
                     return true;
                   });
+          m.getMenu()
+              .add(R.string.exit_app)
+              .setOnMenuItemClickListener(x -> {
+                reader.exitApp();
+                return true;
+              });
           m.show();
         });
     reader.root.addView(header, M, W);

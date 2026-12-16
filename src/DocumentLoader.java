@@ -16,7 +16,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /** Opens and parses a document on the reader's serial I/O executor. */
@@ -27,14 +29,32 @@ final class DocumentLoader {
     this.context = context;
   }
 
-  // Only on the first load in a process: another reader screen might own a live temp file.
+  // Several activities can briefly coexist. A sweep must leave their staging files alone.
+  private static final Set<File> activeStaging = new HashSet<>();
   private static boolean cacheChecked;
 
-  private static synchronized void cleanOrphanFiles(File cache) {
-    if (cacheChecked) return;
+  private static synchronized void cleanOrphanFiles(File cache, boolean force) {
+    if (cacheChecked && !force) return;
     cacheChecked = true;
     File[] files = cache.listFiles((dir, name) -> name.matches("(?:listok-read-|read)-?[0-9]+\\.tmp"));
-    if (files != null) for (File file : files) if (file.isFile()) file.delete();
+    if (files != null)
+      for (File file : files)
+        if (!activeStaging.contains(file) && file.isFile()) file.delete();
+  }
+
+  void cleanStagingOnExit() {
+    cleanOrphanFiles(context.getCacheDir(), true);
+  }
+
+  private static synchronized File createStaging(File cache) throws IOException {
+    File file = File.createTempFile("listok-read-", ".tmp", cache);
+    activeStaging.add(file);
+    return file;
+  }
+
+  private static synchronized void releaseStaging(File file) {
+    activeStaging.remove(file);
+    file.delete();
   }
 
   boolean load(ReaderDocument d, int flags, BooleanSupplier current) throws Exception {
@@ -45,7 +65,7 @@ final class DocumentLoader {
     try {
       if (!current.getAsBoolean()) return false;
       File cache = context.getCacheDir();
-      cleanOrphanFiles(cache);
+      cleanOrphanFiles(cache, false);
       ContentResolver cr = context.getContentResolver();
       if (d.name == null) d.name = u.getLastPathSegment();
       try {
@@ -100,7 +120,7 @@ final class DocumentLoader {
         int limit = pdf ? 192 * 1024 * 1024 : Book.LIMIT;
         try (InputStream in = source) {
           if (d.bytes > limit) throw Book.big();
-          tmp = File.createTempFile("listok-read-", ".tmp", cache);
+          tmp = createStaging(cache);
           try (OutputStream out = new FileOutputStream(tmp)) {
             int n, sum = 0;
             byte[] b = new byte[65536];
@@ -193,7 +213,7 @@ final class DocumentLoader {
         }
       }
       if (!loaded) d.release();
-      if (tmp != null) tmp.delete();
+      if (tmp != null) releaseStaging(tmp);
     }
   }
 
