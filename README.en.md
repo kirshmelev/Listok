@@ -13,7 +13,7 @@ It supports PDF, DOC/DOCX, EPUB, FB2 and FB2.ZIP, ODT, RTF, TXT, HTML/XHTML, and
 - Touch and hold text to select it. In reading mode, drag across paragraphs or pages, or choose **Select all** from the selection menu. In the original PDF view, selection stays on one page and requires a text layer. There is no built-in OCR.
 - Open **Table of contents** in the document menu when available. TalkBack can navigate recognized headings. PDF headings come from the document structure; the table of contents can also use PDF bookmarks.
 
-History keeps up to 256 recent document references and reading positions without keeping separate permanent copies of the files. A temporarily unavailable entry stays in the list. It is removed if reopening it from history fails because access is denied or the file is unavailable, or if a later check still finds it unavailable seven days after the first failed check. The file itself is not deleted. Optional all-files access helps reopen previously selected local documents.
+History keeps up to 256 recent document references and reading positions without keeping separate permanent copies of the files. Listok checks access to recent files while its home screen is open. An entry is removed if the file is missing or can no longer be accessed. Checks that have not completed when the app goes to the background are discarded. The file itself is not deleted. Optional all-files access helps reopen previously selected local documents.
 
 ## Development
 

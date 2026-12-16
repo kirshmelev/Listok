@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -35,7 +36,9 @@ final class ReadingHistory {
     boolean updated = false;
     for (int i = 0; i < history.length(); i++) {
       JSONObject row = history.optJSONObject(i);
-      if (row != null && row.remove("bytes") != null) updated = true;
+      if (row == null) continue;
+      if (row.remove("bytes") != null) updated = true;
+      if (row.remove("missingSince") != null) updated = true;
     }
     if (updated) save(history);
   }
@@ -131,19 +134,6 @@ final class ReadingHistory {
     return null;
   }
 
-  void confirmedReadable(Uri uri) {
-    invalidate();
-    JSONArray h = entries();
-    for (int i = 0; i < h.length(); i++) {
-      JSONObject j = h.optJSONObject(i);
-      if (j != null && uri.toString().equals(j.optString("uri")) && j.has("missingSince")) {
-        j.remove("missingSince");
-        save(h);
-        return;
-      }
-    }
-  }
-
   void restore(ReaderDocument d, Bundle saved, boolean fromHistory) {
     JSONArray h = entries();
     for (int i = 0; i < h.length(); i++) {
@@ -174,22 +164,23 @@ final class ReadingHistory {
     }
   }
 
-  void checkAvailability(Runnable onChanged) {
+  void checkAvailability(BooleanSupplier visible, Runnable onChanged) {
     invalidate();
     int token = generation;
     // A quick return from the reader should not open every URI in history on each cycle.
     scheduledCheck = () -> {
       scheduledCheck = null;
-      if (token == generation) checkAvailability(token, onChanged);
+      if (token == generation && visible.getAsBoolean()) checkAvailability(token, visible, onChanged);
     };
-    ui.postDelayed(scheduledCheck, 500);
+    ui.postDelayed(scheduledCheck, 1_000);
   }
 
-  private void checkAvailability(int token, Runnable onChanged) {
+  private void checkAvailability(int token, BooleanSupplier visible, Runnable onChanged) {
     JSONArray h = entries();
     if (h.length() == 0) return;
     checks.execute(
         () -> {
+          if (generation != token) return;
           ArrayList<String> gone = new ArrayList<>();
           boolean changed = false;
           Set<Uri> grants = new HashSet<>();
@@ -204,38 +195,25 @@ final class ReadingHistory {
             boolean direct = SharedFiles.readable(context, j.optString("sharedPath"));
             try {
               if (!direct)
-                try (AssetFileDescriptor fd = context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                try (AssetFileDescriptor fd =
+                    context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
                   if (fd == null) throw new FileNotFoundException();
                 }
-              if (j.has("missingSince")) {
-                j.remove("missingSince");
-                changed = true;
-              }
               boolean temporary = !direct && !grants.contains(uri);
               if (temporary != j.optBoolean("temporary")) {
                 j.put("temporary", temporary);
                 changed = true;
               }
             } catch (FileNotFoundException | SecurityException absent) {
-              long now = System.currentTimeMillis(), since = j.optLong("missingSince", 0);
-              if (HistoryAbsence.expired(since, now)) {
-                gone.add(s);
-                h.remove(k);
-                changed = true;
-              } else {
-                long first = HistoryAbsence.first(since, now);
-                if (first != since) try {
-                  j.put("missingSince", first);
-                  changed = true;
-                } catch (Exception ignored) {
-                }
-              }
+              gone.add(s);
+              h.remove(k);
+              changed = true;
             } catch (Exception ignored) {
             }
           }
           if (changed) ui.post(
               () -> {
-                if (token == generation) {
+                if (token == generation && visible.getAsBoolean()) {
                   save(h);
                   for (String s : gone) release(s);
                   onChanged.run();

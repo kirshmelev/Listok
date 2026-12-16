@@ -25,7 +25,7 @@ public class Main extends AppActivity {
   static final int M = -1, W = -2;
   static final int STORAGE_SETTINGS = 43;
   CheckBox storageHistory;
-  boolean storageIntro, storageSettingsPending;
+  boolean storageIntro, storageSettingsPending, foreground;
   final DocumentWork io = new DocumentWork();
   final PdfPageViews pdfPageViews = new PdfPageViews(this);
   final DocumentSelection documentSelection = new DocumentSelection(this);
@@ -461,12 +461,15 @@ public class Main extends AppActivity {
   }
 
   protected void onPause() {
+    foreground = false;
+    readingHistory.invalidate();
     remember();
     super.onPause();
   }
 
   protected void onResume() {
     super.onResume();
+    foreground = true;
     if (storageHistory != null)
       storageHistory.setChecked(Environment.isExternalStorageManager());
     if (storageIntro && !storageSettingsPending) {
@@ -704,10 +707,21 @@ public class Main extends AppActivity {
     checkHistory();
   }
 
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (readingHistory == null) return;
+    if (hasFocus) checkHistory();
+    else readingHistory.invalidate();
+  }
+
+  private boolean canCheckHistory() {
+    return foreground && hasWindowFocus() && doc == null && homeView != null && !storageIntro;
+  }
+
   void checkHistory() {
-    if (!storageIntro) readingHistory.checkAvailability(() -> {
-      if (homeView != null) homeView.render();
-    });
+    if (canCheckHistory())
+      readingHistory.checkAvailability(this::canCheckHistory, () -> homeView.render());
   }
 
   String bytes(long n) {
@@ -752,7 +766,6 @@ public class Main extends AppActivity {
               }
               runOnUiThread(() -> {
                 if (token == rev) {
-                  readingHistory.confirmedReadable(u);
                   showDoc(d);
                 }
               });

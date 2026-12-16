@@ -10,7 +10,7 @@
 
 ## Threading and tests
 
-The Activity owns view changes and history writes on the main thread. The serial reader executor opens, renders and closes PDF pages and handles selection/search work; do not introduce a second concurrent path into a renderer. History availability probes use a separate worker; stale probe results are discarded if navigation changes.
+The Activity owns view changes and history writes on the main thread. The serial reader executor opens, renders and closes PDF pages and handles selection/search work; do not introduce a second concurrent path into a renderer. History availability probes use a separate worker and run only while the home screen is in the foreground. Navigation or pausing the Activity invalidates the probe before it can change history.
 
 For the reproducible parser, link, and contents checks, see the **Test document parsing, navigation and links** step in `.github/workflows/build.yml`. On Android, also exercise a persisted system-picker file and a temporary external URI before and after the shared-storage permission is revoked. For rendering changes, check both PDF modes, text selection and accessibility tree headings/tables on real fixtures.
 
