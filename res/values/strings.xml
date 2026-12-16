@@ -148,4 +148,6 @@
     <string name="author">About the author · kirshmelev.ru</string>
     <string name="document_all_selected">All document text selected</string>
     <string name="document_selection_too_large">The selection is too large to copy or share as text. Select a smaller part.</string>
+    <string name="open_in">Open in…</string>
+    <string name="open_in_unavailable">No access to open this document in another app.</string>
 </resources>

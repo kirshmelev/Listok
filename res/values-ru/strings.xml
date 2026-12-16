@@ -148,4 +148,6 @@
     <string name="author">Об авторе · kirshmelev.ru</string>
     <string name="document_all_selected">Выделен весь текст документа</string>
     <string name="document_selection_too_large">Выделение слишком большое для копирования или отправки. Выберите часть текста.</string>
+    <string name="open_in">Открыть в…</string>
+    <string name="open_in_unavailable">Не удалось открыть документ в другом приложении.</string>
 </resources>

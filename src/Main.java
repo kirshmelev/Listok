@@ -1068,6 +1068,7 @@ public class Main extends AppActivity {
     for (int i = 0; i < names.length; i++) m.getMenu().add(0, i, i, names[i]);
     m.getMenu().add(0, 6, 9, getString(R.string.settings));
     m.getMenu().add(0, 7, 10, getString(R.string.about));
+    m.getMenu().add(0, 8, 11, R.string.open_in);
     m.setOnMenuItemClickListener(
         x -> {
           ReaderDocument d = doc;
@@ -1146,12 +1147,31 @@ public class Main extends AppActivity {
             case 6:
               settings();
               break;
+            case 8:
+              openIn(d);
+              break;
             case 4:
               picker();
           }
           return true;
         });
     m.show();
+  }
+
+  void openIn(ReaderDocument d) {
+    if (d == null || d.uri == null || !"content".equals(d.uri.getScheme())) return;
+    Intent view = new Intent(Intent.ACTION_VIEW)
+        .setDataAndType(d.uri, DocumentMime.forOpen(d.mime, d.ext, d.pdf != null))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    view.setClipData(ClipData.newRawUri(d.name, d.uri));
+    Intent chooser = Intent.createChooser(view, getString(R.string.open_in));
+    chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+        new ComponentName[] {new ComponentName(this, Main.class)});
+    try {
+      startActivity(chooser);
+    } catch (ActivityNotFoundException | SecurityException unavailable) {
+      toast(getString(R.string.open_in_unavailable));
+    }
   }
 
   void jump() {
