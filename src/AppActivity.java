@@ -50,7 +50,7 @@ abstract class AppActivity extends Activity {
     try {
       return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
     } catch (Exception ignored) {
-      return "2.5";
+      return "2.6";
     }
   }
 

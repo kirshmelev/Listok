@@ -1,0 +1,3 @@
+- Improved light theme contrast, including the page selector.
+- Added an Exit command to the home screen menu.
+- Added an Open with… command to the viewer menu to open a document in another app.
